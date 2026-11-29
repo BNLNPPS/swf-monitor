@@ -875,6 +875,16 @@ def _compute_failurerate(nfailed, nfinished):
     return round((nfailed or 0) / denom, 4)
 
 
+def _compute_job_failurerate(counts):
+    """The job-level failure rate of _get_task_job_counts' counts, an Event
+    Service pass that finished with no event done (``nfinished_empty``)
+    counted as failed: PanDA ends such a pass finished, and a job that
+    produces no events has failed."""
+    empty = counts.get('nfinished_empty') or 0
+    return _compute_failurerate((counts['nfailed'] or 0) + empty,
+                                (counts['nfinished'] or 0) - empty)
+
+
 def _compute_avg_retries(nretries_finished, nfinished):
     """Average retries per successful job (0 = every job passed on its
     first attempt). Efficiency signal over the successes; complements the
@@ -928,6 +938,10 @@ def _get_task_job_counts(jeditaskids):
       attemptnr/maxattempt counts every failed record.
     - nfilesfinished: finished input files from the same file-level
       accounting — the denominator partner for nfinalfailed.
+    - nfinished_empty: finished job records of Event Service passes that
+      credited no event (jobsubstatus fg_stumble, set by the server's
+      fine-grained accounting), a subset of nfinished; the job-level
+      failure rate counts them failed (_compute_job_failurerate).
     - nretries_finished: sum of (attemptnr - 1) over finished job records —
       the retries consumed by the successes. Divided by nfinished it gives
       the average retries per successful job (0 = first-attempt pass), the
@@ -938,7 +952,7 @@ def _get_task_job_counts(jeditaskids):
     zero_counts = {'nactive': 0, 'nfinished': 0, 'nfailed': 0,
                    'nrunning': 0, 'nretries': 0, 'nfinalfailed': 0,
                    'nfilesfinished': 0, 'nretries_finished': 0,
-                   'maxattempt': None}
+                   'nfinished_empty': 0, 'maxattempt': None}
     if not jeditaskids:
         return {}
 
@@ -954,13 +968,14 @@ def _get_task_job_counts(jeditaskids):
                COUNT(*) AS n,
                SUM(CASE WHEN "attemptnr" > 1 THEN 1 ELSE 0 END) AS nretries_part,
                SUM(COALESCE("attemptnr", 1) - 1) AS retries_sum_part,
-               MAX(COALESCE("maxattempt", 3)) AS maxattempt_part
+               MAX(COALESCE("maxattempt", 3)) AS maxattempt_part,
+               SUM(CASE WHEN "jobsubstatus" = 'fg_stumble' THEN 1 ELSE 0 END) AS empty_part
         FROM (
-            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt"
+            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt", "jobsubstatus"
                 FROM "{PANDA_SCHEMA}"."jobsactive4"
                 WHERE "jeditaskid" IN ({placeholders})
             UNION ALL
-            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt"
+            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt", "jobsubstatus"
                 FROM "{PANDA_SCHEMA}"."jobsarchived4"
                 WHERE "jeditaskid" IN ({placeholders})
         ) combined
@@ -972,7 +987,8 @@ def _get_task_job_counts(jeditaskids):
     try:
         with connections['panda'].cursor() as cursor:
             cursor.execute(sql, params)
-            for tid, jobstatus, n, nretries_part, retries_sum_part, maxattempt_part in cursor.fetchall():
+            for (tid, jobstatus, n, nretries_part, retries_sum_part, maxattempt_part,
+                 empty_part) in cursor.fetchall():
                 cat = status_to_cat.get(jobstatus)
                 if cat is not None:
                     counts[tid][f'n{cat}'] += n
@@ -984,6 +1000,7 @@ def _get_task_job_counts(jeditaskids):
                     counts[tid]['nclosed'] = counts[tid].get('nclosed', 0) + n
                 if cat == 'finished':
                     counts[tid]['nretries_finished'] += retries_sum_part or 0
+                    counts[tid]['nfinished_empty'] += empty_part or 0
                 if maxattempt_part is not None:
                     current = counts[tid].get('maxattempt')
                     counts[tid]['maxattempt'] = max(
@@ -1123,12 +1140,12 @@ def list_tasks(days=7, status=None, username=None, taskname=None,
     # NULL in this deployment. Alarms use the final-failure rate.
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     job_counts = _get_task_job_counts([t['jeditaskid'] for t in tasks])
     for t in tasks:
         c = job_counts.get(t['jeditaskid'], dict(zero))
         t.update(c)
-        t['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+        t['computed_failurerate'] = _compute_job_failurerate(c)
         t['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
         t['computed_progress'] = _compute_progress(c['nactive'], c['nfinished'], c['nfailed'])
         t['avg_retries_success'] = _compute_avg_retries(
@@ -4556,12 +4573,12 @@ def build_tasks_window(days=7, cap=5000, status=None):
 
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     job_counts = _get_task_job_counts([t['jeditaskid'] for t in tasks])
     for t in tasks:
         c = job_counts.get(t['jeditaskid'], dict(zero))
         t.update(c)
-        t['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+        t['computed_failurerate'] = _compute_job_failurerate(c)
         t['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
         t['computed_progress'] = _compute_progress(c['nactive'], c['nfinished'], c['nfailed'])
         t['avg_retries_success'] = _compute_avg_retries(
@@ -4764,10 +4781,10 @@ def get_task(jeditaskid):
     task = row_to_dict(row, TASK_LIST_FIELDS)
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     c = _get_task_job_counts([jeditaskid]).get(jeditaskid, dict(zero))
     task.update(c)
-    task['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+    task['computed_failurerate'] = _compute_job_failurerate(c)
     task['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
     task['avg_retries_success'] = _compute_avg_retries(
         c.get('nretries_finished'), c['nfinished'])
