@@ -1782,6 +1782,11 @@ def panda_harvester_stdout(request, pandaid):
 
 # ── Task detail ──────────────────────────────────────────────────────────────
 
+# The task page's Event Service summary is rebuilt behind the page when
+# older than this (es_task_summary:v1:<task>, docs/CACHED_PRODUCTS.md).
+ES_TASK_SUMMARY_TTL_S = 300
+
+
 def panda_task_detail(request, jeditaskid):
     task = get_task(int(jeditaskid))
     if isinstance(task, dict) and 'error' in task:
@@ -1914,16 +1919,29 @@ def panda_task_detail(request, jeditaskid):
             flavor = int(task.get('eventservice') or 0)
         except (TypeError, ValueError):
             flavor = 0
+        from ..panda.queries import task_harness_rollup
+        from ..cached_product import get_product
+        task_id = int(jeditaskid)
+        consumer_ids = [j['pandaid'] for j in jobs if j.get('pandaid')]
+        # The range record and the harness rollup read every range row and
+        # job report of the task: about two minutes for a fine-grained task
+        # of 20 million rows (42226), past the proxy's 60 s. Served as a
+        # cached product, built behind the page (docs/CACHED_PRODUCTS.md).
+        summary = get_product(
+            f'es_task_summary:v1:{task_id}',
+            lambda: {'ranges': event_service_task_summary(task_id, consumer_ids=consumer_ids),
+                     'harness': task_harness_rollup(task_id)},
+            ES_TASK_SUMMARY_TTL_S, async_first_fill=True)
+        value = summary['value'] or {}
         event_service = {
             'flavor': flavor,
             'flavor_name': ES_JOB_FLAVORS.get(flavor, f'flag {flavor}'),
             'events_per_range': es_events_per_range(task.get('splitrule')),
-            'ranges': event_service_task_summary(
-                int(jeditaskid),
-                consumer_ids=[j['pandaid'] for j in jobs if j.get('pandaid')]),
+            'ranges': value.get('ranges'),
+            'harness': value.get('harness'),
+            'summary_built_at': summary['built_at'],
+            'summary_refreshing': summary['refreshing'],
         }
-        from ..panda.queries import task_harness_rollup
-        event_service['harness'] = task_harness_rollup(int(jeditaskid))
     return render(request, 'monitor_app/panda_task_detail.html', {
         'task': task,
         'event_service': event_service,

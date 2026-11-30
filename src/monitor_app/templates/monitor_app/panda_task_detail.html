@@ -60,12 +60,14 @@
     <div class="mb-3 fs-6">
         <strong>Event Service task</strong>{% if event_service.events_per_range %}, ranges of {{ event_service.events_per_range }} event{{ event_service.events_per_range|pluralize }}{% endif %}:
         {% with r=event_service.ranges %}
-        {% if r.error %}<span class="text-danger">range record unavailable: {{ r.error }}</span>
+        {% if not r %}<span class="text-muted">the range record and harness reports are being read; a large task takes a minute or two, then reload the page.</span>
+        {% elif r.error %}<span class="text-danger">range record unavailable: {{ r.error }}</span>
         {% else %}
         {{ r.events_done }} of {{ r.events_requested }} event{{ r.events_requested|pluralize }} done in {{ r.ranges }} range{{ r.ranges|pluralize }}, {{ r.consumers }} consumer{{ r.consumers|pluralize }}.
         {% if r.range_counts %}Ranges: {% for c in r.range_counts %}{{ c.n }} {{ c.label }}{% if c.attempts_max is not None %} ({{ c.attempts_max }} attempt{{ c.attempts_max|pluralize }} left){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
         {% if r.attempt_counts %}Consumer attempts: {% for c in r.attempt_counts %}{{ c.n }} {{ c.label }}{% if c.error_code %} (error {{ c.error_code }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
         {% if not r.total %}No range rows recorded.{% endif %}
+        {% if event_service.summary_built_at %}<span class="text-muted">As of <span data-relative-time="{{ event_service.summary_built_at.isoformat }}"></span>{% if event_service.summary_refreshing %}, updating{% endif %}.</span>{% endif %}
         {% endif %}
         {% endwith %}
     </div>

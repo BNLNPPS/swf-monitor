@@ -27,6 +27,10 @@ is reaped after losing its heartbeat.
 The report transport and range accounting are documented in swf-epicprod
 `docs/JOB_REPORTING.md` and `docs/NODE_EVENT_DISPATCHER.md`.
 
+Task range totals are counted in the database, and the task page serves them
+with the harness rollup as a cached product built behind the page
+(`es_task_summary:v1:<task>`, CACHED_PRODUCTS.md); a fine-grained task keeps
+a row per range and attempt, 20 million for task 42226.
 Task range totals exclude a cancelled historical jobset copy when the same
 file/process range has a completed consumer. Consumer outcomes remain visible;
 a cancelled range without completed work remains cancelled. Normal ended
