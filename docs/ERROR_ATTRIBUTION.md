@@ -177,7 +177,12 @@ thirteen hours before the reason was read.
 The condor event log the harvester keeps carries every reason whole and
 is served without credentials inside the SCDF network. It is the
 authority for a batch-layer claim, and it is transient: the dated
-directories hold about eighteen days.
+directories hold about eighteen days. The submit host compresses a log
+on disk and serves the compressed copy under the plain name by content
+negotiation, refusing with 406 Not Acceptable a request that accepts only
+the identity encoding. Every reader of the submit hosts (the capture, the
+job study's live fallback, the harvester stdout capture) fetches through
+`monitor_app/harvester_logs.py`, which accepts gzip and decompresses.
 
 **Capture.** The condor event log of every failed and never-started job
 is fetched whole and written verbatim to a file store, under a header
@@ -185,7 +190,9 @@ carrying its source URL, fetch time and byte count. Capture applies no
 filter and no classification. A fetch that fails leaves a marker
 carrying its reason, so a failure is visible rather than an absence,
 and the truncated job-record diagnostic is never presented as though it
-were complete.
+were complete. `scripts/batch-log-capture.py --retry-failed` fetches
+again the jobs that hold only a marker while their source still exists;
+the body is written beside the marker and a reader takes the body.
 
 The store is a filesystem tree under `/data/wenauseic/swf-monitor/`,
 not a database table: `<root>/YYYY-MM-DD/<pandaid>.log` for bodies,
@@ -256,7 +263,16 @@ start offset deciding whether the job cannot finish in that limit or
 was started too late in the batch job; NODE_FAIL, OUT_OF_MEMORY,
 PREEMPTED, and CANCELLED name the batch event; COMPLETED is a batch
 job that exited on its own under a running job and is attributed as
-supported, not confirmed. Every summary states the processing lost.
+supported, not confirmed. At an HTCondor queue the diagnostic carries
+the harvester's hold and removal reasons instead. A hold names its
+reason. A removal by the submit's `periodic_remove` is stored cut inside
+the expression, before the clause that fired, so the job's captured
+event log decides it: an eviction (event 004) or a lost slot (007, 024)
+returned the pilot to the queue, where the rule against restarting a
+pilot removed it (§ Eviction and job recovery in swf-epicprod
+OSG_SUBMISSION.md); with neither, the removal is read as the run limit,
+supported. Without a captured log the removal is stated without a
+cause. Every summary states the processing lost.
 
 - **swf-monitor**: the rules model (`ErrorCorrectionRule`, entered
   through the admin) and the `error_corrections` module are in place,

@@ -34,14 +34,13 @@ import json
 import logging
 import os
 import re
-import ssl
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone as dt_timezone
 
 from django.conf import settings
 from django.db import connections
 
+from . import harvester_logs
 from .panda.constants import PANDA_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -155,16 +154,9 @@ def why_absent(job, has_batchlog=True):
 
 def _fetch(url):
     """The log body, or an exception. No retry: the caller runs daily."""
-    # The SCDF log hosts serve these over TLS with a chain this host's
-    # trust store does not carry. The content is an operational log
-    # inside the facility and no credential travels either way.
-    context = ssl._create_unverified_context()
-    request = urllib.request.Request(
-        url, headers={'User-Agent': 'swf-monitor/batch-records'})
-    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S,
-                                context=context) as response:
-        return response.read(FETCH_MAX_BYTES).decode('utf-8',
-                                                     errors='replace')
+    return harvester_logs.fetch_text(url, agent='swf-monitor/batch-records',
+                                     timeout_s=FETCH_TIMEOUT_S,
+                                     max_bytes=FETCH_MAX_BYTES)
 
 
 def candidates(since, limit=None):
@@ -204,12 +196,15 @@ def candidates(since, limit=None):
         return []
 
 
-def capture(since=None, limit=None, root=None, day=None):
+def capture(since=None, limit=None, root=None, day=None, retry_failed=False):
     """Capture every uncaptured candidate's condor event log.
 
     Idempotent: a job that already has a body or a failure marker is
-    skipped, so a re-run costs one stat per job. Returns counts of
-    captured, failed and skipped.
+    skipped, so a re-run costs one stat per job. With ``retry_failed`` a
+    job holding only a failure marker is fetched again while its source
+    still exists; the body is written beside the marker, which stays as
+    the record of the failed attempt, and a reader takes the body.
+    Returns counts of captured, failed and skipped.
     """
     root = root or store_root()
     day = day or date.today()
@@ -218,13 +213,18 @@ def capture(since=None, limit=None, root=None, day=None):
     directory = _day_dir(root, day)
     os.makedirs(directory, exist_ok=True)
 
-    pending = [(pid, url) for pid, url, _ in rows
-               if not stored(pid, root=root)]
+    pending = []
+    for pid, url, _ in rows:
+        record = stored(pid, root=root)
+        if record is None:
+            pending.append((pid, url, directory))
+        elif retry_failed and record['status'] == 'failed':
+            pending.append((pid, url, os.path.dirname(record['path'])))
     counts = {'candidates': len(rows), 'skipped': len(rows) - len(pending),
               'captured': 0, 'failed': 0}
 
     def _one(item):
-        pandaid, url = item
+        pandaid, url, directory = item
         try:
             body = _fetch(url)
         except Exception as e:                                # noqa: BLE001

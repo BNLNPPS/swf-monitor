@@ -3036,20 +3036,12 @@ def condor_log_events(batchlog_url, timeout_s=BATCH_LOG_TIMEOUT_S):
     """
     if not batchlog_url:
         return None
-    import ssl
-    import urllib.request
+    from .. import harvester_logs
 
-    # The SCDF log hosts serve these over TLS with a chain this host's
-    # trust store does not carry. The content is an operational log
-    # inside the facility and no credential travels either way.
-    context = ssl._create_unverified_context()
     try:
-        request = urllib.request.Request(
-            batchlog_url, headers={'User-Agent': 'swf-monitor/study_job'})
-        with urllib.request.urlopen(request, timeout=timeout_s,
-                                    context=context) as response:
-            body = response.read(BATCH_LOG_MAX_BYTES).decode(
-                'utf-8', errors='replace')
+        body = harvester_logs.fetch_text(
+            batchlog_url, agent='swf-monitor/study_job',
+            timeout_s=timeout_s, max_bytes=BATCH_LOG_MAX_BYTES)
     except Exception as e:                                   # noqa: BLE001
         logger.error('condor log fetch failed for %s: %s', batchlog_url, e)
         return {'source': batchlog_url,

@@ -537,9 +537,71 @@ def _hours_text(seconds):
     return f'{hours}-hour'
 
 
+# At an HTCondor queue (the OSG pool) the diagnostic after the colon is the
+# harvester's "Condor HoldReason: <reason> ; Condor RemoveReason: <reason>",
+# cut to a column width. A removal by the submit's PeriodicRemove expression
+# is cut inside the expression, before the clause that fired, so the job's
+# captured condor event log (monitor_app.batch_records) decides it: an
+# eviction or a lost slot puts the pilot back in the queue, where the rule
+# against restarting a pilot removes it; with neither, the run limit did.
+_CONDOR_REASON_RE = re.compile(
+    r'Condor HoldReason:\s*(?P<hold>.*?)\s*;\s*Condor RemoveReason:\s*(?P<remove>.*)$')
+_CONDOR_EVICTED = '004'
+_CONDOR_SLOT_LOST = ('007', '024')   # shadow exception; reconnection failed
+
+
+def _condor_event_codes(pandaid):
+    """The event codes of the job's captured condor event log, or None
+    when no log is held. A local read of the capture store, no network."""
+    if not pandaid:
+        return None
+    from . import batch_records
+    from .panda.queries import parse_condor_log
+    record = batch_records.stored(pandaid)
+    if not record or record['status'] != 'captured':
+        return None
+    return {event['code'] for event in parse_condor_log(record['body']).get('events', [])}
+
+
+def _condor_ended_reading(job, site, condor, batch_len, lost):
+    """(operation, confidence, summary) for a batch job that HTCondor held
+    or removed under a running PanDA job."""
+    hold = condor.group('hold').strip()
+    remove = condor.group('remove').strip()
+    after = f' after {_span_text(batch_len)}' if batch_len else ''
+    where = str(job.get('destinationsite') or '').strip()
+    slot = f' at {where}' if where and where != site else ''
+    if hold and hold.lower() != 'none':
+        return ('worker_held', 'confirmed',
+                f'Killed at {site}: Condor held its batch job{after}: {hold}.{lost}')
+    if 'periodicremove' not in remove.lower():
+        reason = f': {remove}' if remove and remove.lower() != 'none' else ''
+        return ('worker_cancelled', 'supported',
+                f'Killed at {site}: Condor removed its batch job{after}{reason}.{lost}')
+    codes = _condor_event_codes(job.get('pandaid'))
+    if codes is None:
+        return ('worker_removed', 'supported',
+                f'Killed at {site}: Condor removed its batch job{after} by the submit\'s '
+                f'removal policy. Its batch record is not captured, so whether it was '
+                f'evicted or reached its run limit is not known.{lost}')
+    if _CONDOR_EVICTED in codes:
+        return ('worker_preempted', 'confirmed',
+                f'Killed at {site}: its batch job was evicted from its slot{slot}, and '
+                f'Condor removed it rather than restart it.{lost}')
+    if codes.intersection(_CONDOR_SLOT_LOST):
+        return ('worker_slot_lost', 'confirmed',
+                f'Killed at {site}: its batch job lost its slot{slot}, and Condor '
+                f'removed it rather than restart it.{lost}')
+    return ('worker_walltime', 'supported',
+            f'Killed at {site}: Condor removed its batch job at the pilot\'s run '
+            f'limit{after}.{lost}')
+
+
 def _worker_ended_reading(job, worker=None):
     """Read a taskbuffer 300 diagnostic ('The worker was finished while the
-    job was running : <sacct line>') into (operation, confidence, summary),
+    job was running : <sacct line>', or at an HTCondor queue the
+    harvester's Condor hold and removal reasons) into
+    (operation, confidence, summary),
     with the batch job's start and end from the harvester worker record when
     given. Returns None when the diagnostic is not of that form."""
     diag = str(job.get('taskbuffererrordiag') or '').strip()
@@ -560,6 +622,10 @@ def _worker_ended_reading(job, worker=None):
     if match.group('job').lower() == 'starting':
         return ('worker_ended_before_start', 'confirmed',
                 f'Never ran: its batch job at {site} ended before this job started.')
+
+    condor = _CONDOR_REASON_RE.search(match.group('sacct'))
+    if condor:
+        return _condor_ended_reading(job, site, condor, batch_len, lost)
 
     operation, confidence = _SLURM_STATE_OPERATIONS.get(state, ('worker_ended', 'supported'))
     if state == 'TIMEOUT':
