@@ -63,6 +63,7 @@ model, `UserPreference`, and `X-Remote-User`.
 |---|---|---|
 | `pac` | unset, true | a person, in the User admin page, and nothing else |
 | `ops` | unset, true | a person, in the User admin page, and nothing else |
+| `convener` | unset, a list of PWG names | a person, in the User admin page, and nothing else |
 
 Roles are flags beside the access level, held together or apart. A
 physics analysis coordinator (PAC) may set request priorities. Operations
@@ -90,6 +91,14 @@ page as the way to be granted the role. `may_set_priority`, `is_pac`,
 as `rights`, `POST /api/user-rights/ {"username": ..., "pac": true|false,
 "ops": true|false}`, so the sign-in sweep's endpoint cannot touch them
 either.
+
+A convener of a physics working group (the `convener` list, granted by hand,
+the names those of `pcs/working_groups.py`) may record a review of a request
+that names one of the groups convened, on the request list (swf-epicprod
+PCS_DATASET_REQUEST_WORKFLOW.md, The request list). The review is
+informational: it gates nothing and notifies no one (Torre Wenaus,
+2026-12-01). `set_convener` and `convenes` live beside the other setters,
+and `POST /api/user-rights/` takes `"convener": [...]`.
 
 `monitor_app/authority.py` is the whole namespace: `get_authority`,
 `all_authority`, `may_act`, `is_ops`, and the two setters `set_eic` and
