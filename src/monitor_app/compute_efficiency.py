@@ -235,13 +235,37 @@ def query_days(start, end, production=False, finished_only=False):
             values[0] += float(hours) * fraction
         values.append(float(unmeasured))
         out.append([str(row[0]), row[1] or 'Unknown queue', bool(row[2]), row[3], *values])
+    store_es_fractions()
     return out
 
 
 # The Event Service job flavors that process event ranges (consumers, not
 # merges; panda/constants.py ES_JOB_FLAVORS).
 ES_CONSUMERS = (1, 3, 4, 5, 6)
+# The measured share of every ended Event Service job, kept in the store so
+# that a reader takes it without reading the job's report (half a second a
+# job); the compute-efficiency producers measure each job as it ends and
+# again, while its record is not yet final, until it is
+# (docs/COMPUTE_EFFICIENCY.md, Event Service jobs).
+ES_MEASURES_KEY = 'es_saved_fraction:v1'
+# A record whose harness did not mark its end is final once the hourly report
+# sweep has filed whatever the node shipped: a day after the job's end.
+ES_RECORD_SETTLED = timedelta(days=1)
 _es_fractions = {}
+_es_new = {}
+_es_loaded = []
+
+
+def stored_es_fractions(final_only=False):
+    """{pandaid: share} of the ended Event Service jobs measured and stored;
+    one store read, no job report. A share read from a record not yet final
+    is provisional: the producers measure it again until it settles, and
+    ``final_only`` leaves it out."""
+    value = CachedProduct.objects.filter(key=ES_MEASURES_KEY).values_list(
+        'value', flat=True).first() or {}
+    provisional = set(value.get('provisional') or []) if final_only else set()
+    return {int(k): float(v) for k, v in (value.get('fractions') or {}).items()
+            if k not in provisional}
 
 
 def es_saved_fraction(pandaid, status, pilot_error, start, end):
@@ -249,7 +273,11 @@ def es_saved_fraction(pandaid, status, pilot_error, start, end):
     events whose output was saved (the job page's measured saved
     processing, panda/queries.py es_slot_timeline), from the harness's own
     record; None when the job has no record that measures it. A measured
-    value never changes, so it is kept for the process's life."""
+    value never changes, so it is kept for the process's life, and an ended
+    job's value is kept in the store (``store_es_fractions``)."""
+    if not _es_loaded:
+        _es_fractions.update(stored_es_fractions(final_only=True))
+        _es_loaded.append(True)
     if pandaid in _es_fractions:
         return _es_fractions[pandaid]
     from .panda.queries import es_harness_report, es_slot_timeline
@@ -261,7 +289,39 @@ def es_saved_fraction(pandaid, status, pilot_error, start, end):
     if fraction is not None:
         fraction = min(1.0, max(0.0, float(fraction)))
         _es_fractions[pandaid] = fraction
+        ended = end if isinstance(end, datetime) else (
+            datetime.fromisoformat(str(end)) if end else None)
+        if ended is not None and ended.tzinfo is None:
+            ended = ended.replace(tzinfo=timezone.utc)
+        settled = ended is not None and datetime.now(timezone.utc) - ended >= ES_RECORD_SETTLED
+        if not timeline.get('live'):
+            _es_new[pandaid] = (fraction, bool(timeline.get('normal_end') or settled))
     return fraction
+
+
+def store_es_fractions():
+    """Add the measures of ended jobs taken since the last call to the
+    store, under the store's one-writer rule (CACHED_PRODUCTS.md, Contract),
+    marking those read from a record not yet final as provisional; the
+    count added."""
+    from django.utils import timezone as tz
+    from .cached_product import stores
+    added = dict(_es_new)
+    _es_new.clear()
+    if not added or not stores():
+        return 0
+    with transaction.atomic():
+        row, _ = CachedProduct.objects.select_for_update().get_or_create(
+            key=ES_MEASURES_KEY, defaults={'value': {'fractions': {}}, 'built_at': tz.now()})
+        fractions = dict((row.value or {}).get('fractions') or {})
+        provisional = set((row.value or {}).get('provisional') or [])
+        for pandaid, (fraction, final) in added.items():
+            fractions[str(pandaid)] = fraction
+            (provisional.discard if final else provisional.add)(str(pandaid))
+        row.value = {'fractions': fractions, 'provisional': sorted(provisional)}
+        row.built_at = tz.now()
+        row.save(update_fields=['value', 'built_at', 'updated_at'])
+    return len(added)
 
 
 def merge_days(previous, recent, reread_from):

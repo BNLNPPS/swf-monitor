@@ -407,7 +407,12 @@ async def panda_resource_usage(
       or failed; a failed job holds its allocation like any other.
     - used_core_hours: CPU consumed by finished jobs, the CPU that produced
       results. Efficiency is used over allocated, so failures count against it.
-    - failed_core_hours: the allocation held by failed jobs (wasted).
+      An Event Service job's PanDA CPU time covers the pilot alone, so its
+      used core-hours are its allocation times the harness's measured
+      saved-processing share; es_jobs counts those jobs and es_unmeasured
+      the ones not yet measured, which keep PanDA's CPU time.
+    - failed_core_hours: the allocation held by failed jobs (wasted), less
+      the saved processing of failed Event Service jobs.
 
     job_count counts finished jobs; failed_count counts jobs ending 'failed'
     in the window by endtime (a failed job that never started holds no

@@ -2346,8 +2346,15 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
     - allocated: cores × wall time of every job that ran, finished or
       failed (a failed job holds its allocation like any other);
     - used: cpuconsumptiontime of finished jobs, the CPU that produced
-      results; efficiency is used over allocated;
-    - failed_core_hours: the allocation held by failed jobs (wasted).
+      results; efficiency is used over allocated. An Event Service
+      consumer job's PanDA CPU time is the pilot's own process, not its
+      slots', so its used core-hours are its allocation times its
+      measured saved-processing share, whatever its status (the stored
+      measure, compute_efficiency.stored_es_fractions; COMPUTE_EFFICIENCY.md,
+      Event Service jobs); a job not yet measured keeps PanDA's figure and
+      is counted in es_unmeasured, beside es_jobs;
+    - failed_core_hours: the allocation held by failed jobs (wasted),
+      less the measured saved processing of failed Event Service jobs.
 
     job_count counts finished jobs; failed_count counts jobs ending
     'failed' in the window by end time (a failed job that never started
@@ -2415,30 +2422,37 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
     inner_fields = (
         '"computingsite", "produsername", "jobstatus", '
         '"cpuconsumptiontime", "actualcorecount", "corecount", '
-        '"starttime", "endtime"'
+        '"starttime", "endtime", "pandaid", "eventservice"'
     )
 
     # Allocation is held by every job that ran, finished or failed; used CPU
     # is what finished jobs consumed; the allocation held by failed jobs is
-    # reported on its own as failed_core_hours (wasted).
+    # reported on its own as failed_core_hours (wasted). Event Service
+    # consumer jobs leave the database as (pandaid, allocated hours, PanDA
+    # CPU hours, finished) for the measured correction in _raw_metrics.
+    from ..compute_efficiency import ES_CONSUMERS, stored_es_fractions
     ran = '"starttime" IS NOT NULL AND "endtime" IS NOT NULL'
+    es = f'COALESCE("eventservice", 0) IN ({",".join(map(str, ES_CONSUMERS))})'
+    alloc = ('EXTRACT(EPOCH FROM ("endtime" - "starttime"))'
+             ' * COALESCE("actualcorecount", "corecount", 1)')
     agg_cols = f"""
         COUNT(*) FILTER (WHERE "jobstatus" = 'finished') as job_count,
-        COALESCE(SUM(
-            EXTRACT(EPOCH FROM ("endtime" - "starttime"))
-            * COALESCE("actualcorecount", "corecount", 1)
-        ) FILTER (WHERE {ran}), 0) / 3600.0 as allocated_core_hours,
+        COALESCE(SUM({alloc}) FILTER (WHERE {ran}), 0) / 3600.0 as allocated_core_hours,
         COALESCE(SUM("cpuconsumptiontime")
-                 FILTER (WHERE "jobstatus" = 'finished'), 0) / 3600.0 as used_core_hours,
+                 FILTER (WHERE "jobstatus" = 'finished' AND NOT {es}), 0) / 3600.0 as used_core_hours,
         COALESCE(SUM(
             EXTRACT(EPOCH FROM ("endtime" - "starttime"))
         ) FILTER (WHERE {ran}), 0) / 3600.0 as wall_hours,
         COUNT(*) FILTER (WHERE "jobstatus" = 'failed') as failed_count,
-        COALESCE(SUM(
-            EXTRACT(EPOCH FROM ("endtime" - "starttime"))
-            * COALESCE("actualcorecount", "corecount", 1)
-        ) FILTER (WHERE "jobstatus" = 'failed' AND {ran}), 0) / 3600.0 as failed_core_hours
+        COALESCE(SUM({alloc}) FILTER (WHERE "jobstatus" = 'failed' AND {ran}), 0) / 3600.0
+            as failed_core_hours,
+        ARRAY_AGG(ARRAY[
+            "pandaid"::float8, ({alloc})::float8 / 3600.0,
+            COALESCE("cpuconsumptiontime", 0)::float8 / 3600.0,
+            CASE WHEN "jobstatus" = 'finished' THEN 1.0 ELSE 0.0 END
+        ]) FILTER (WHERE {es} AND {ran}) as es_jobs
     """
+    es_measured = {}
 
     def _run(group_col=None):
         select = f'"{group_col}", {agg_cols}' if group_col else agg_cols
@@ -2458,14 +2472,28 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             return cursor.fetchall()
 
     def _raw_metrics(row, offset=0):
-        return {
+        values = {
             'job_count': int(row[offset] or 0),
             'allocated_core_hours': float(row[offset + 1]),
             'used_core_hours': float(row[offset + 2]),
             'wall_hours': float(row[offset + 3]),
             'failed_count': int(row[offset + 4] or 0),
             'failed_core_hours': float(row[offset + 5]),
+            'es_jobs': 0,
+            'es_unmeasured': 0,
         }
+        for pandaid, hours, cpu_hours, finished in row[offset + 6] or []:
+            values['es_jobs'] += 1
+            share = es_measured.get(int(pandaid))
+            if share is None:
+                values['es_unmeasured'] += 1
+                if finished:
+                    values['used_core_hours'] += cpu_hours
+                continue
+            values['used_core_hours'] += hours * share
+            if not finished:
+                values['failed_core_hours'] -= hours * share
+        return values
 
     def _rounded_metrics(values, precision=1):
         return {
@@ -2475,9 +2503,12 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             'wall_hours': round(values['wall_hours'], precision),
             'failed_count': values['failed_count'],
             'failed_core_hours': round(values['failed_core_hours'], precision),
+            'es_jobs': values['es_jobs'],
+            'es_unmeasured': values['es_unmeasured'],
         }
 
     try:
+        es_measured.update(stored_es_fractions())
         series = []
         series_raw = []
         execute_series = []
@@ -2543,7 +2574,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             metric_names = (
                 'job_count', 'allocated_core_hours',
                 'used_core_hours', 'wall_hours', 'failed_count',
-                'failed_core_hours',
+                'failed_core_hours', 'es_jobs', 'es_unmeasured',
             )
             merged = {}            # (bucket, queue, label) -> raw metrics
             per_queue = {}         # queue -> {label: weight}
@@ -2571,7 +2602,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             metric_names = (
                 'job_count', 'allocated_core_hours',
                 'used_core_hours', 'wall_hours', 'failed_count',
-                'failed_core_hours',
+                'failed_core_hours', 'es_jobs', 'es_unmeasured',
             )
             totals_raw = {name: 0 for name in metric_names}
             sites_raw = {}
@@ -2595,7 +2626,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             totals = _rounded_metrics(_raw_metrics(rows[0])) if rows else {
                 'job_count': 0, 'allocated_core_hours': 0,
                 'used_core_hours': 0, 'wall_hours': 0, 'failed_count': 0,
-                'failed_core_hours': 0,
+                'failed_core_hours': 0, 'es_jobs': 0, 'es_unmeasured': 0,
             }
 
             by_site = []
