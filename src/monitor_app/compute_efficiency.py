@@ -324,6 +324,28 @@ def store_es_fractions():
     return len(added)
 
 
+def measure_es_jobs(since):
+    """Measure and store every Event Service consumer job ended since
+    ``since`` that the store holds no final share for, trials and canaries
+    included: query_days reads production jobs only, and the compute usage
+    figures read every job. The count stored."""
+    where = f'''endtime >= %s AND starttime IS NOT NULL
+        AND jobstatus IN ('finished','failed','closed','cancelled')
+        AND COALESCE(eventservice, 0) IN ({','.join(map(str, ES_CONSUMERS))})'''
+    fields = 'pandaid, jobstatus, COALESCE(piloterrorcode, 0), starttime, endtime'
+    with connections['panda'].cursor() as cursor:
+        cursor.execute(
+            f'''SELECT {fields} FROM "{PANDA_SCHEMA}".jobsarchived4
+                WHERE {where} AND modificationtime >= %s
+                UNION ALL
+                SELECT {fields} FROM "{PANDA_SCHEMA}".jobsactive4 WHERE {where}''',
+            [since, since, since])
+        rows = cursor.fetchall()
+    for pandaid, status, pilot_error, start, end in rows:
+        es_saved_fraction(int(pandaid), status, int(pilot_error), start, end)
+    return store_es_fractions()
+
+
 def merge_days(previous, recent, reread_from):
     """Replace entire recent days, including rows that disappeared on correction."""
     return [r for r in previous if r[0] < str(reread_from)] + recent
@@ -335,6 +357,7 @@ def build(full=False):
     previous = (row.value or {}).get('daily', []) if row else []
     start = START if full or not previous else max(START, now.date() - timedelta(days=7))
     recent = query_days(start, now.date() + timedelta(days=1), production=True)
+    measure_es_jobs(datetime.combine(start, datetime.min.time()))
     if full and previous:
         if not recent:
             raise RuntimeError('Full efficiency reconciliation returned no source history')

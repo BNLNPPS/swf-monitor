@@ -126,8 +126,9 @@ life of the process.
 
 The share is also kept in the store (`es_saved_fraction:v1`), so other
 readers take it without reading the job's report, which costs about half a
-second a job. The producers of this page store each job's share as it
-ends. A share read before the job's record is final (no harness end mark,
+second a job. The hourly producer measures and stores the share of every
+Event Service job as it ends, trials and canaries included, since the
+readers below count every job. A share read before the job's record is final (no harness end mark,
 and the job ended less than a day ago) is stored as provisional and
 measured again by the hourly producer until it is final.
 
