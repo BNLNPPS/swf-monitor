@@ -85,7 +85,20 @@ class ProposalDecideView(_AiApiView):
         Body: ``names`` and/or ``ids``, ``decision`` ('approve' | 'deny'),
         ``quality`` (optional: wrong | poor | ok | good), ``filter``
         (optional audit record of the selecting filter).
+
+        Approving a campaign-plan proposal sets its target events and
+        priority, so a person approves one only with the PAC or operations
+        role (swf-monitor docs/AUTHORITY.md); the check is the priority
+        endpoints' own (``pcs.api_views._priority_refusal``).
         """
+        if (request.data.get('decision') or '').strip() == 'approve':
+            from pcs.api_views import PLAN_APPROVAL_REFUSAL, _priority_refusal
+            if services.selects_campaign_plan(
+                    request.data.get('names') or [],
+                    request.data.get('ids') or []):
+                refused = _priority_refusal(request, PLAN_APPROVAL_REFUSAL)
+                if refused is not None:
+                    return refused
         try:
             result = services.proposal_decide(
                 request.data.get('names') or [],
@@ -114,7 +127,16 @@ class ProposalUndoView(_AiApiView):
         Restores the prior state captured at propose time through the
         same executor, origin-stamped ``undo``; expired offers (record
         moved on) are counted in ``moved``, never silently skipped.
+        Undoing a campaign-plan proposal sets target events and priority
+        back, so it takes the PAC or operations role, as approving does.
         """
+        from pcs.api_views import PLAN_APPROVAL_REFUSAL, _priority_refusal
+        if services.selects_campaign_plan(request.data.get('names') or [],
+                                          request.data.get('ids') or [],
+                                          status='executed'):
+            refused = _priority_refusal(request, PLAN_APPROVAL_REFUSAL)
+            if refused is not None:
+                return refused
         try:
             result = services.proposal_undo(
                 request.data.get('names') or [],

@@ -962,6 +962,27 @@ def _decide_pings(rows, decision, decided_by, quality, amendments, now):
     return approved, denied, stale
 
 
+def selects_campaign_plan(composed_names, proposal_ids, status='proposed'):
+    """Whether a selection (names and/or ids, as ``proposal_decide`` and
+    ``proposal_undo`` select) includes a campaign-plan proposal in
+    ``status``: approving a pending one, or undoing an executed one, sets
+    target events and priority."""
+    names = [n.strip() for n in (composed_names or []) if n and str(n).strip()]
+    try:
+        ids = [int(i) for i in (proposal_ids or [])]
+    except (TypeError, ValueError):
+        return False
+    selector = Q()
+    if names:
+        selector |= Q(subject_key__in=names)
+    if ids:
+        selector |= Q(id__in=ids)
+    if not names and not ids:
+        return False
+    return Proposal.objects.filter(selector, action='campaign_plan',
+                                   status=status).exists()
+
+
 def proposal_decide(composed_names, decision, *, decided_by='',
                             quality='', filter_state='', proposal_ids=None,
                             amendments=None):

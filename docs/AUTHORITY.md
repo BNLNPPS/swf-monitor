@@ -67,8 +67,8 @@ model, `UserPreference`, and `X-Remote-User`.
 
 Roles are flags beside the access level, held together or apart. A
 physics analysis coordinator (PAC) may set request priorities and a request's
-issue on the request list. Operations administers accounts on the User admin
-page, sets priorities and issues, and holds
+issue on the request list, and target events on the campaign plan. Operations administers accounts on the User admin
+page, sets priorities, issues and target events, and holds
 authority to act on its own, like `basic`. The former `rights: ops` rung
 is read as the operations role, so a record written before the roles
 existed keeps what it had, and clearing the role on such a record lowers
@@ -92,6 +92,20 @@ page as the way to be granted the role. `may_set_priority`, `is_pac`,
 as `rights`, `POST /api/user-rights/ {"username": ..., "pac": true|false,
 "ops": true|false}`, so the sign-in sweep's endpoint cannot touch them
 either.
+
+Target events, the number a configuration is to deliver in a campaign,
+follow the same rule (Torre Wenaus, 2026-12-03, on input from Oleg relayed
+by Charlotte Van Hulse on 2026-09-30 that any account could change them).
+The campaign plan's target controls, its row selection and its bulk fills
+render only for accounts that may set priority. `POST
+/pcs/api/datasets/expected-events/` refuses a person who may not with
+`TARGET_REFUSAL`. Approving a campaign-plan AI proposal, or undoing an
+applied one, sets a target and a priority, so `POST
+/ai/api/proposals/decide/` and `/ai/api/proposals/undo/` refuse such a
+person with `PLAN_APPROVAL_REFUSAL` when the selection holds one
+(`ai.services.selects_campaign_plan`). All three use the priority
+endpoints' check (`pcs.api_views._priority_refusal`), so machinery on a
+token, such as the derived-target script, is unaffected.
 
 A convener of a physics working group (the `convener` list, granted by hand,
 the names those of `pcs/working_groups.py`) may record a review of a request
