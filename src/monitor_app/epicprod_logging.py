@@ -933,6 +933,11 @@ ACTION_DEFAULTS = {
         'sublevel': 'normal', 'live': True,
         'description': "Set a production request's priority.",
     },
+    'prod_request_issue_set': {
+        'sublevel': 'normal', 'live': False,
+        'description': "Set or clear a production request's issue on the "
+                       "request list.",
+    },
     'prodtask_trial': {
         'sublevel': 'normal', 'live': True,
         'description': "Compose a trial of a production task at a site.",

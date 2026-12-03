@@ -66,8 +66,9 @@ model, `UserPreference`, and `X-Remote-User`.
 | `convener` | unset, a list of PWG names | a person, in the User admin page, and nothing else |
 
 Roles are flags beside the access level, held together or apart. A
-physics analysis coordinator (PAC) may set request priorities. Operations
-administers accounts on the User admin page, sets priorities, and holds
+physics analysis coordinator (PAC) may set request priorities and a request's
+issue on the request list. Operations administers accounts on the User admin
+page, sets priorities and issues, and holds
 authority to act on its own, like `basic`. The former `rights: ops` rung
 is read as the operations role, so a record written before the roles
 existed keeps what it had, and clearing the role on such a record lowers
