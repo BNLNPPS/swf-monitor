@@ -1181,7 +1181,7 @@ def es_request(unit):
         first = int(rng['startEvent']) - 1
     events = sim.get('events') or unit.get('events')
     seed = sim.get('seed')
-    return {'lfn': lfn or (sim.get('input_file') or '').rpartition('/')[2],
+    return {'lfn': lfn or (sim.get('input_file') or '').rpartition('/')[2] or unit.get('input_lfn') or '',
             'input_file': sim.get('input_file') or '',
             'first_event': int(first) if first is not None else None,
             'events': int(events) if events else None,
@@ -1194,10 +1194,22 @@ def _request_id(req):
 
 def es_crash(unit):
     """(stage, signal, form) when the unit's message is a crash form
-    itself, else None. The signal is 0 where the record does not name it;
+    itself, or its range failed twice in the same stage, the second time
+    alone in fresh processes (form ``fatal`` when the payload reported the
+    range fatal, ``repeated`` when it could not: EPICPROD_SWITCH_ES_FATAL_RANGES),
+    else None. The signal is 0 where the record does not name it;
     a run.sh unit stopped in its resident request is a crash only as the
     repeat of a recorded crash request (``es_crash_units``)."""
     message = unit.get('message') or ''
+    if unit.get('repeated_failure'):
+        found = _es_crash_form(message)
+        return (unit.get('repeated_failure'), found[1] if found else 0,
+                'fatal' if unit.get('fatal') else 'repeated')
+    return _es_crash_form(message)
+
+
+def _es_crash_form(message):
+    """The crash forms of a unit's message (es_crash)."""
     m = ES_RESIDENT_SIGNAL_RE.search(message)
     if m:
         return 'simulation', int(m.group(1)), 'resident_signal'
@@ -1362,8 +1374,11 @@ def build_es_signatures(jeditaskids):
                 'units': units,
                 'requests': len(units),
                 'stages': {_stage_name(stage): len(members)} if stage else {},
-                'rows_lost_note': ("an Event Service unit's events go back to the file; the loss is "
-                                   "what no pass delivered, read from the task's delivery"),
+                # Ranges reported fatal are never run again: their events are lost.
+                'fatal': sum(1 for m in members if m[4] == 'fatal'),
+                'rows_lost_note': ("an Event Service unit's events go back to the file, except a range "
+                                   "reported fatal; the loss is what no pass delivered, read from the "
+                                   "task's delivery"),
                 'record_built_at': _iso(now),
                 'stage': stage,
                 'split': False,
