@@ -1927,20 +1927,31 @@ def panda_task_detail(request, jeditaskid):
         # job report of the task: about two minutes for a fine-grained task
         # of 20 million rows (42226), past the proxy's 60 s. Served as a
         # cached product, built behind the page (docs/CACHED_PRODUCTS.md).
-        summary = get_product(
+        # Its own name: ``summary`` above is the job-status count the Jobs
+        # header shows.
+        es_product = get_product(
             f'es_task_summary:v1:{task_id}',
             lambda: {'ranges': event_service_task_summary(task_id, consumer_ids=consumer_ids),
                      'harness': task_harness_rollup(task_id)},
             ES_TASK_SUMMARY_TTL_S, async_first_fill=True)
-        value = summary['value'] or {}
+        value = es_product['value'] or {}
+        harness = value.get('harness')
+        if isinstance(harness, dict) and harness.get('plots'):
+            # The stored product is JSON, which drops the safe-string mark
+            # of the SVGs this server drew (slot_plot_svg); restore it so
+            # the plots render rather than show as escaped markup.
+            from django.utils.safestring import mark_safe
+            harness = dict(harness, plots=[
+                dict(pl, svg=mark_safe(pl['svg'])) if pl.get('svg') else pl
+                for pl in harness['plots']])
         event_service = {
             'flavor': flavor,
             'flavor_name': ES_JOB_FLAVORS.get(flavor, f'flag {flavor}'),
             'events_per_range': es_events_per_range(task.get('splitrule')),
             'ranges': value.get('ranges'),
-            'harness': value.get('harness'),
-            'summary_built_at': summary['built_at'],
-            'summary_refreshing': summary['refreshing'],
+            'harness': harness,
+            'summary_built_at': es_product['built_at'],
+            'summary_refreshing': es_product['refreshing'],
         }
     return render(request, 'monitor_app/panda_task_detail.html', {
         'task': task,
