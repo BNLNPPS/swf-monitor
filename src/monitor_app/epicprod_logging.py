@@ -476,6 +476,19 @@ ACTION_DEFAULTS = {
                        "(kind finding, context segfault), versioned and "
                        "stamped; through the MCP tool or REST.",
     },
+    'segfault_delegated': {
+        'sublevel': 'normal', 'live': False,
+        'description': "A segfault finding delegated to a person or a "
+                       "delegate group outside the operations team, with "
+                       "what is asked (swf-epicprod docs/"
+                       "SEGFAULT_DELEGATION.md); an operator decision through "
+                       "the MCP tool, REST or the findings page.",
+    },
+    'segfault_delegation_answered': {
+        'sublevel': 'normal', 'live': False,
+        'description': "The delegate's reply to a segfault delegation: "
+                       "accepted, answered or returned, with its text.",
+    },
     'segfault_package': {
         'sublevel': 'low', 'live': False,
         'description': "A crashed job's reproduction package built for a "
@@ -542,10 +555,20 @@ ACTION_DEFAULTS = {
                        "rendered progress table cache.",
     },
     # web and MCP
+    # scripts/canary-probe-config.py (site-canary docs/IMPLEMENTATION.md, Probes)
+    'canary_probe_config': {
+        'sublevel': 'normal', 'live': False,
+        'description': "Operator change to a queue's scheduled canary probe "
+                       "from a session: enabled with its interval and payload "
+                       "task, or disabled; the block before and after, who and why.",
+    },
     'sysconfig_edit': {
         'sublevel': 'normal', 'live': True,
+        'flags': {'autoseed': {'sublevel': 'low', 'live': False}},
         'description': "Operator edit of the SysConfig system-configuration "
-                       "document on the System page.",
+                       "document on the System page. The first read of an "
+                       "unset key seeds its code default (models.SysConfig."
+                       "get_setting) with autoseed: low and not live.",
     },
     'live_policy_edit': {
         'sublevel': 'normal', 'live': True,
@@ -909,6 +932,11 @@ ACTION_DEFAULTS = {
     'prod_request_priority_set': {
         'sublevel': 'normal', 'live': True,
         'description': "Set a production request's priority.",
+    },
+    'prod_request_issue_set': {
+        'sublevel': 'normal', 'live': False,
+        'description': "Set or clear a production request's issue on the "
+                       "request list.",
     },
     'prodtask_trial': {
         'sublevel': 'normal', 'live': True,

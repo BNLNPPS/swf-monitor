@@ -1181,7 +1181,7 @@ def es_request(unit):
         first = int(rng['startEvent']) - 1
     events = sim.get('events') or unit.get('events')
     seed = sim.get('seed')
-    return {'lfn': lfn or (sim.get('input_file') or '').rpartition('/')[2],
+    return {'lfn': lfn or (sim.get('input_file') or '').rpartition('/')[2] or unit.get('input_lfn') or '',
             'input_file': sim.get('input_file') or '',
             'first_event': int(first) if first is not None else None,
             'events': int(events) if events else None,
@@ -1194,10 +1194,22 @@ def _request_id(req):
 
 def es_crash(unit):
     """(stage, signal, form) when the unit's message is a crash form
-    itself, else None. The signal is 0 where the record does not name it;
+    itself, or its range failed twice in the same stage, the second time
+    alone in fresh processes (form ``fatal`` when the payload reported the
+    range fatal, ``repeated`` when it could not: EPICPROD_SWITCH_ES_FATAL_RANGES),
+    else None. The signal is 0 where the record does not name it;
     a run.sh unit stopped in its resident request is a crash only as the
     repeat of a recorded crash request (``es_crash_units``)."""
     message = unit.get('message') or ''
+    if unit.get('repeated_failure'):
+        found = _es_crash_form(message)
+        return (unit.get('repeated_failure'), found[1] if found else 0,
+                'fatal' if unit.get('fatal') else 'repeated')
+    return _es_crash_form(message)
+
+
+def _es_crash_form(message):
+    """The crash forms of a unit's message (es_crash)."""
     m = ES_RESIDENT_SIGNAL_RE.search(message)
     if m:
         return 'simulation', int(m.group(1)), 'resident_signal'
@@ -1362,8 +1374,11 @@ def build_es_signatures(jeditaskids):
                 'units': units,
                 'requests': len(units),
                 'stages': {_stage_name(stage): len(members)} if stage else {},
-                'rows_lost_note': ("an Event Service unit's events go back to the file; the loss is "
-                                   "what no pass delivered, read from the task's delivery"),
+                # Ranges reported fatal are never run again: their events are lost.
+                'fatal': sum(1 for m in members if m[4] == 'fatal'),
+                'rows_lost_note': ("an Event Service unit's events go back to the file, except a range "
+                                   "reported fatal; the loss is what no pass delivered, read from the "
+                                   "task's delivery"),
                 'record_built_at': _iso(now),
                 'stage': stage,
                 'split': False,
@@ -2373,7 +2388,8 @@ FINDING_KIND = 'finding'
 FINDING_CONTEXT = 'segfault'
 FINDING_FIELDS = ('date', 'frame', 'stage', 'title', 'class', 'action', 'standing',
                   'fix', 'notes', 'sources', 'signatures', 'model_reading',
-                  'detector_components', 'detector_point', 'detector_geometry')
+                  'detector_components', 'detector_point', 'detector_geometry',
+                  'delegations')
 
 # Where in the detector a finding lies, for the ePIC detector model: DD4hep
 # top-level detector names from the epic compact files (BeamPipeB0),
@@ -2612,6 +2628,7 @@ def findings(*, name=None, version=None, include_history=False):
             'signatures': rows, 'crashes': crashes,
             'tasks': len({t for r in rows for t in (r.get('task_ids') or [])}),
             'configurations': sorted(prod_tasks), 'rows_lost': rows_lost, 'events_lost': events_lost,
+            'delegations': list(f.get(DELEGATIONS_KEY) or []),
         })
         if include_history:
             current_keys = (e.data or {}).get('signatures') or [e.name]
@@ -2622,6 +2639,217 @@ def findings(*, name=None, version=None, include_history=False):
                 'current_anchor': str(current_keys[0]).replace(':', '-'),
             })
     return entries, ''
+
+
+# Delegation (swf-epicprod docs/SEGFAULT_DELEGATION.md): a finding asked of a
+# person or a named group outside the operations team, kept on the finding's
+# data under ``delegations`` in order of creation and versioned with it.
+DELEGATIONS_KEY = 'delegations'
+DELEGATION_STATES = ('delegated', 'accepted', 'answered', 'returned')
+DELEGATION_OPEN = ('delegated', 'accepted')
+DELEGATION_REPLIES = ('accepted', 'answered', 'returned')
+DELEGATE_GROUPS_KEY = 'segfault_delegate_groups'
+
+
+def delegate_groups():
+    """The delegate group registry, SysConfig ``segfault_delegate_groups``
+    (seeded empty on first read): ``{name: {'scope', 'conveners',
+    'members'}}``, members by epicprod account name. A malformed entry is
+    logged and left out."""
+    raw = SysConfig.get_setting(DELEGATE_GROUPS_KEY, {})
+    if not isinstance(raw, dict):
+        logger.error('SysConfig %s is not an object; no delegate groups', DELEGATE_GROUPS_KEY)
+        return {}
+    out = {}
+    for name, group in raw.items():
+        if not isinstance(group, dict):
+            logger.error('SysConfig %s[%r] is not an object; left out', DELEGATE_GROUPS_KEY, name)
+            continue
+        out[str(name)] = {'scope': str(group.get('scope') or ''),
+                          'conveners': [str(u) for u in group.get('conveners') or []],
+                          'members': [str(u) for u in group.get('members') or []]}
+    return out
+
+
+def finding_entry(ref):
+    """The finding named ``ref``, or numbered by it (f-23 or 23); None when
+    there is none."""
+    ref = str(ref or '').strip()
+    serial = ref[2:] if ref.lower().startswith('f-') else ref
+    for entry in finding_entries():
+        if entry.name == ref or (serial.isdigit()
+                                 and int((entry.data or {}).get('serial') or 0) == int(serial)):
+            return entry
+    return None
+
+
+def _is_account(name):
+    from django.contrib.auth import get_user_model
+    from .models import UserPreference
+    return (get_user_model().objects.filter(username=name).exists()
+            or UserPreference.objects.filter(username=name).exists())
+
+
+def _log_delegation(action, entry, by, message, **fields):
+    """One delegation incident (swf-epicprod docs/SEGFAULT_DELEGATION.md,
+    Notices). It carries what a subscriber filters on (``delegate``,
+    ``delegated_by``) and what notice routing composes from (``title``,
+    ``summary``, a path-form ``url``, swf-monitor NOTICE_ROUTING.md,
+    Delivery)."""
+    from .epicprod_logging import log_epicprod_action
+    log_epicprod_action('web', action, subject_type='crash_signature', subject_key=entry.name,
+                        subject_label=fields.get('finding') or entry.name,
+                        username=by, sublevel='normal', message=message[:300], **fields)
+
+
+def delegate_finding(ref, delegate, ask, by):
+    """Delegate the finding ``ref`` to ``delegate``, an epicprod account or
+    a group of the registry, asking ``ask``. Returns the delegation with
+    its finding. Raises ValueError for an unknown finding or delegate, or a
+    missing ask or operator."""
+    from django.db import transaction
+    from uuid import uuid4
+    from .models import Entry
+    delegate, ask, by = (str(v or '').strip() for v in (delegate, ask, by))
+    if not delegate:
+        raise ValueError('a delegate is required: an epicprod account or a delegate group')
+    if not ask:
+        raise ValueError('an ask is required: what the delegate is asked to do')
+    if not by:
+        raise ValueError('the delegating operator is required')
+    groups = delegate_groups()
+    if delegate in groups:
+        kind = 'group'
+    elif _is_account(delegate):
+        kind = 'person'
+    else:
+        raise ValueError(f'{delegate!r} is neither an epicprod account nor a delegate group '
+                         f'({", ".join(sorted(groups)) or "none registered"})')
+    with transaction.atomic():
+        found = finding_entry(ref)
+        if found is None:
+            raise ValueError(f'no finding {ref!r}')
+        entry = Entry.objects.select_for_update().get(pk=found.pk)
+        delegation = {'id': uuid4().hex[:12], 'delegate': delegate, 'kind': kind, 'ask': ask,
+                      'by': by, 'at': _iso(timezone.now()), 'state': 'delegated', 'replies': []}
+        listed = list((entry.data or {}).get(DELEGATIONS_KEY) or []) + [delegation]
+        set_finding(entry.name, {DELEGATIONS_KEY: listed}, by)
+    fid = finding_id((entry.data or {}).get('serial'))
+    _log_delegation('segfault_delegated', entry, by, f'{fid} delegated to {delegate}: {ask}',
+                    delegate=delegate, delegate_kind=kind, delegated_by=by,
+                    delegation=delegation['id'], finding=fid,
+                    title=f'Finding {fid} delegated to {delegate}', summary=ask[:500],
+                    url='/panda/segfaults/delegated/')
+    return dict(delegation, finding=entry.name, fid=fid)
+
+
+def reply_delegation(ref, delegation_id, state, text, by):
+    """The delegate's reply to an open delegation: ``state`` accepted,
+    answered or returned, with ``text`` (required to answer or return).
+    Only the delegate, or a convener or member of the delegated group, may
+    reply. Returns the delegation with its finding; raises ValueError
+    otherwise."""
+    from django.db import transaction
+    from .models import Entry
+    state, text, by = (str(v or '').strip() for v in (state, text, by))
+    if state not in DELEGATION_REPLIES:
+        raise ValueError(f'state must be one of {", ".join(DELEGATION_REPLIES)}')
+    if state in ('answered', 'returned') and not text:
+        raise ValueError(f'a reply that {state[:-2]}s the delegation needs its text')
+    with transaction.atomic():
+        found = finding_entry(ref)
+        if found is None:
+            raise ValueError(f'no finding {ref!r}')
+        entry = Entry.objects.select_for_update().get(pk=found.pk)
+        listed = [dict(d) for d in (entry.data or {}).get(DELEGATIONS_KEY) or []]
+        delegation = next((d for d in listed if d.get('id') == delegation_id), None)
+        if delegation is None:
+            raise ValueError(f'no delegation {delegation_id!r} on {entry.name}')
+        if delegation.get('state') not in DELEGATION_OPEN:
+            raise ValueError(f"delegation {delegation_id} is {delegation.get('state')} and takes no reply")
+        if delegation.get('kind') == 'group':
+            group = delegate_groups().get(delegation['delegate'])
+            allowed = set(group['conveners']) | set(group['members']) if group else set()
+        else:
+            allowed = {delegation['delegate']}
+        if by not in allowed:
+            raise ValueError(f"{by or 'an unnamed caller'} is not {delegation['delegate']} "
+                             f"or a member of it, and cannot reply")
+        delegation['state'] = state
+        delegation['replies'] = list(delegation.get('replies') or []) + [
+            {'state': state, 'text': text, 'by': by, 'at': _iso(timezone.now())}]
+        set_finding(entry.name, {DELEGATIONS_KEY: listed}, by)
+    fid = finding_id((entry.data or {}).get('serial'))
+    _log_delegation('segfault_delegation_answered', entry, by,
+                    f"{fid} delegation to {delegation['delegate']} {state} by {by}"
+                    + (f': {text}' if text else ''),
+                    delegate=delegation['delegate'], delegate_kind=delegation.get('kind', ''),
+                    delegated_by=delegation.get('by', ''), delegation=delegation_id,
+                    state=state, finding=fid,
+                    title=f'Finding {fid} delegation {state} by {by}',
+                    summary=(text or delegation.get('ask', ''))[:500],
+                    url=f'/panda/segfaults/findings/#{fid}' if fid else '/panda/segfaults/findings/')
+    return dict(delegation, finding=entry.name, fid=fid)
+
+
+DELEGATION_SUMMARY_LABELS = {'open': 'Open', 'answered': 'Answered', 'returned': 'Returned',
+                             'none': 'Not delegated'}
+DELEGATION_SUMMARY_ORDER = ['open', 'answered', 'returned', 'none']
+
+
+def delegation_summary(listed):
+    """One state for a finding's delegations: open while any is delegated
+    or accepted, else answered or returned as the latest stands; none
+    without any."""
+    if not listed:
+        return 'none'
+    if any(d.get('state') in DELEGATION_OPEN for d in listed):
+        return 'open'
+    return 'returned' if listed[-1].get('state') == 'returned' else 'answered'
+
+
+def delegations_by_signature():
+    """``{signature key: {'state', 'delegates', 'fid', 'anchor'}}`` for the
+    signatures named by findings that carry delegations; a frame entry's
+    members carry their frame's. ``delegates`` are the open delegations'
+    delegates, else the latest's."""
+    out = {}
+    for entry in finding_entries():
+        listed = (entry.data or {}).get(DELEGATIONS_KEY) or []
+        if not listed:
+            continue
+        keys = [str(k) for k in ((entry.data or {}).get('signatures') or [entry.name])]
+        summary = {'state': delegation_summary(listed),
+                   'delegates': ([d['delegate'] for d in listed if d.get('state') in DELEGATION_OPEN]
+                                 or [listed[-1]['delegate']]),
+                   'fid': finding_id((entry.data or {}).get('serial')),
+                   'anchor': keys[0].replace(':', '-')}
+        members = [m for s in CrashSignature.objects.filter(key__in=keys, level='trace')
+                   for m in ((s.data or {}).get('members') or [])]
+        for key in keys + members:
+            out.setdefault(key, summary)
+    return out
+
+
+def delegations(*, person=None, open_only=False):
+    """Every delegation on the findings, open ones first and then newest
+    first, each with its finding's name, fid and title. With ``person``,
+    only those to that account or to a group that lists it."""
+    groups = delegate_groups()
+    mine = ({name for name, g in groups.items() if person in g['conveners'] or person in g['members']}
+            | {person}) if person else None
+    out = []
+    for entry in finding_entries():
+        for d in (entry.data or {}).get(DELEGATIONS_KEY) or []:
+            if mine is not None and d.get('delegate') not in mine:
+                continue
+            if open_only and d.get('state') not in DELEGATION_OPEN:
+                continue
+            out.append(dict(d, finding=entry.name, title=entry.title,
+                            fid=finding_id((entry.data or {}).get('serial'))))
+    out.sort(key=lambda d: d.get('at') or '', reverse=True)
+    out.sort(key=lambda d: d.get('state') not in DELEGATION_OPEN)
+    return out
 
 
 def finding_failure_rules():

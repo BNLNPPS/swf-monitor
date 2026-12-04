@@ -173,7 +173,7 @@ def window_rows(window_h, queues=()):
         SELECT "computingsite", "modificationhost", "jobstatus", "jeditaskid",
                EXTRACT(EPOCH FROM ("endtime" - "starttime")), "endtime", "pandaid",
                "destinationsite", "piloterrorcode", "exeerrorcode", "transexitcode",
-               "taskbuffererrorcode"
+               "taskbuffererrorcode", "maxrss", "minramcount"
         FROM "{PANDA_SCHEMA}"."jobsarchived4"
         WHERE "processingtype" = 'epicproduction'
           AND "endtime" > NOW() - INTERVAL %s
@@ -188,7 +188,7 @@ def window_rows(window_h, queues=()):
         rows = cursor.fetchall()
     out = []
     for (queue, host, status, task, seconds, end, pandaid,
-         dest_site, pilot, exe, trans, taskbuffer) in rows:
+         dest_site, pilot, exe, trans, taskbuffer, maxrss_kb, request_mb) in rows:
         out.append({'queue': str(queue) if queue else None, 'host': host,
                     'jobstatus': status, 'jeditaskid': task,
                     'duration_s': float(seconds) if seconds is not None else None,
@@ -210,7 +210,12 @@ def window_rows(window_h, queues=()):
                     # code: the glidein's loss, never evidence about the node
                     'glidein_lost': (status == 'failed' and str(taskbuffer or '').strip() == '300'
                                      and not pilot and not exe
-                                     and str(trans or '').strip() in ('', '0'))})
+                                     and str(trans or '').strip() in ('', '0')),
+                    # the job's recorded peak memory above the memory it asked
+                    # for: the task's overrun, which the batch system held or
+                    # killed, never evidence about the node
+                    'memory_over': (status == 'failed' and bool(maxrss_kb) and bool(request_mb)
+                                    and float(maxrss_kb) / 1024 > float(request_mb))})
     return out
 
 

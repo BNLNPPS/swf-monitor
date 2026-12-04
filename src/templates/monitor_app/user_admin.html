@@ -35,6 +35,9 @@
       {{ pac_count }} account{{ pac_count|pluralize }} hold it.</li>
     <li><strong>Ops</strong> &mdash; {{ ops_meaning }}
       {{ ops_count }} account{{ ops_count|pluralize }} hold it.</li>
+    <li><strong>Convener</strong> &mdash; {{ convener_meaning }}
+      The review is informational; nothing waits on it.
+      {{ convener_count }} account{{ convener_count|pluralize }} hold it.</li>
   </ul>
 
   {% csrf_token %}
@@ -52,6 +55,7 @@
         <th>Rights</th>
         <th title="Physics analysis coordinator: may set request priorities">PAC</th>
         <th title="Operations: administers accounts, sets priorities, acts on the production system">Ops</th>
+        <th title="The physics working groups the account convenes: may record a review of their requests">Convener</th>
         <th></th>
       </tr>
     </thead>
@@ -90,6 +94,20 @@
         </td>
         <td><input type="checkbox" class="form-check-input js-pac"{% if row.pac %} checked{% endif %} title="Physics analysis coordinator"></td>
         <td><input type="checkbox" class="form-check-input js-ops"{% if row.ops %} checked{% endif %} title="Operations"></td>
+        <td>
+          <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle js-convener-summary"
+                    data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">{% if row.convener %}{{ row.convener|join:"; " }}{% else %}none{% endif %}</button>
+            <div class="dropdown-menu p-2" style="min-width: 24rem;">
+              {% for pwg in pwg_options %}
+              <label class="form-check d-block mb-1">
+                <input type="checkbox" class="form-check-input js-convener" value="{{ pwg }}"{% if pwg in row.convener %} checked{% endif %}>
+                <span class="form-check-label">{{ pwg }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+        </td>
         {# Outline until the row is changed, then filled: Save per line, quiet. #}
         {# Row-size type in a visible colour, never smaller or greyer. #}
         <td><button type="button" class="btn btn-sm btn-outline-primary js-save">Save</button></td>
@@ -129,9 +147,20 @@
     var saved = select.value;
     var savedPac = pac.checked;
     var savedOps = ops.checked;
-    function dirty() {
-      return select.value !== saved || pac.checked !== savedPac || ops.checked !== savedOps;
+    var convenerBoxes = Array.prototype.slice.call(row.querySelectorAll('.js-convener'));
+    var convenerSummary = row.querySelector('.js-convener-summary');
+    function convener() {
+      return convenerBoxes.filter(function (b) { return b.checked; })
+                          .map(function (b) { return b.value; });
     }
+    var savedConvener = convener().join('|');
+    function dirty() {
+      return select.value !== saved || pac.checked !== savedPac || ops.checked !== savedOps
+          || convener().join('|') !== savedConvener;
+    }
+    convenerBoxes.forEach(function (b) {
+      b.addEventListener('change', function () { setDirty(button, dirty()); });
+    });
     select.addEventListener('change', function () { setDirty(button, dirty()); });
     pac.addEventListener('change', function () { setDirty(button, dirty()); });
     ops.addEventListener('change', function () { setDirty(button, dirty()); });
@@ -144,7 +173,8 @@
         method: 'POST',
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
         body: JSON.stringify({username: username, rights: value || null,
-                              pac: pac.checked, ops: ops.checked})
+                              pac: pac.checked, ops: ops.checked,
+                              convener: convener()})
       }).then(function (response) {
         return response.json().then(function (data) {
           return {ok: response.ok, data: data};
@@ -162,11 +192,16 @@
         pac.checked = savedPac;
         savedOps = !!result.data.authority.ops;
         ops.checked = savedOps;
+        var held = result.data.authority.convener || [];
+        convenerBoxes.forEach(function (b) { b.checked = held.indexOf(b.value) >= 0; });
+        savedConvener = convener().join('|');
+        convenerSummary.textContent = held.length ? held.join('; ') : 'none';
         setDirty(button, false);
         var rights = result.data.authority.rights;
         say(username + ': rights ' + (rights || 'unset') + ', may act ' +
             (result.data.may_act ? 'yes' : 'no') + ', PAC ' +
-            (savedPac ? 'yes' : 'no') + ', Ops ' + (savedOps ? 'yes' : 'no'), true);
+            (savedPac ? 'yes' : 'no') + ', Ops ' + (savedOps ? 'yes' : 'no') +
+            ', Convener ' + (held.length ? held.join('; ') : 'none'), true);
       }).catch(function (error) {
         button.disabled = false;
         say(username + ': ' + error, false);

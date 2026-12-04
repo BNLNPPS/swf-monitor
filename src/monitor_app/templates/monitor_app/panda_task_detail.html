@@ -60,12 +60,14 @@
     <div class="mb-3 fs-6">
         <strong>Event Service task</strong>{% if event_service.events_per_range %}, ranges of {{ event_service.events_per_range }} event{{ event_service.events_per_range|pluralize }}{% endif %}:
         {% with r=event_service.ranges %}
-        {% if r.error %}<span class="text-danger">range record unavailable: {{ r.error }}</span>
+        {% if not r %}<span class="text-muted">the range record and harness reports are being read; a large task takes a minute or two, then reload the page.</span>
+        {% elif r.error %}<span class="text-danger">range record unavailable: {{ r.error }}</span>
         {% else %}
         {{ r.events_done }} of {{ r.events_requested }} event{{ r.events_requested|pluralize }} done in {{ r.ranges }} range{{ r.ranges|pluralize }}, {{ r.consumers }} consumer{{ r.consumers|pluralize }}.
         {% if r.range_counts %}Ranges: {% for c in r.range_counts %}{{ c.n }} {{ c.label }}{% if c.attempts_max is not None %} ({{ c.attempts_max }} attempt{{ c.attempts_max|pluralize }} left){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
         {% if r.attempt_counts %}Consumer attempts: {% for c in r.attempt_counts %}{{ c.n }} {{ c.label }}{% if c.error_code %} (error {{ c.error_code }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}.{% endif %}
         {% if not r.total %}No range rows recorded.{% endif %}
+        {% if event_service.summary_built_at %}<span class="text-muted">As of <span data-relative-time="{{ event_service.summary_built_at.isoformat }}"></span>{% if event_service.summary_refreshing %}, updating{% endif %}.</span>{% endif %}
         {% endif %}
         {% endwith %}
     </div>
@@ -169,7 +171,7 @@
                         <tr><td><strong>Retries</strong></td><td>{{ task.nretries|default:0|intcomma }} <span class="text-muted">(attempts that followed a failure; a job reissued after waiting unrun is not a retry)</span></td></tr>
                         {% if task.avg_retries_success is not None %}<tr><td><strong>Avg Retries</strong></td><td>{{ task.avg_retries_success|floatformat:2 }} <span class="text-muted">(per finished job; 0&nbsp;=&nbsp;first-attempt pass)</span></td></tr>{% endif %}
                         <tr><td><strong>Final Failed Files</strong></td><td{% if task.nfinalfailed %} class="failed_fill"{% endif %}>{{ task.nfinalfailed|default:0|intcomma }} <span class="text-muted">(input files that exhausted all retries; JEDI file-level accounting)</span></td></tr>
-                        {% if task.computed_failurerate is not None %}<tr><td><strong>Failure Rate</strong></td><td>{{ task.computed_failurerate|floatformat:3 }} <span class="text-muted">(from job counts, retries included; cancelled excluded)</span></td></tr>{% endif %}
+                        {% if task.computed_failurerate is not None %}<tr><td><strong>Failure Rate</strong></td><td>{{ task.computed_failurerate|floatformat:3 }} <span class="text-muted">(from job counts, retries included; cancelled excluded; an Event Service job that finished with no event done counts as failed)</span></td></tr>{% endif %}
                         {% if task.computed_finalfailurerate is not None %}<tr><td><strong>Final Fail Rate</strong></td><td>{{ task.computed_finalfailurerate|floatformat:3 }} <span class="text-muted">(failed &divide; terminal input files; what alarms use)</span></td></tr>{% endif %}
                         {% if task.attemptnr is not None %}<tr><td><strong>Attempt</strong></td><td>{{ task.attemptnr }}</td></tr>{% endif %}
                         {% if task.corecount %}<tr><td><strong>Cores</strong></td><td>{{ task.corecount }}</td></tr>{% endif %}

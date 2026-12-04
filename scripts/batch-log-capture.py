@@ -13,6 +13,7 @@ Django-bootstrap standalone script — also usable by hand. Usage::
     cd /data/wenauseic/github/swf-monitor/src
     source ../../swf-testbed/.venv/bin/activate && source ~/.env
     python ../scripts/batch-log-capture.py [--hours 24] [--limit N]
+                                           [--retry-failed]
                                            [--prune] [--dry-run]
 """
 import argparse
@@ -36,6 +37,8 @@ def main():
                         help='window of failed jobs to consider (default 24)')
     parser.add_argument('--limit', type=int, default=None,
                         help='cap the candidates considered, for a first run')
+    parser.add_argument('--retry-failed', action='store_true',
+                        help='fetch again the jobs holding only a failure marker')
     parser.add_argument('--prune', action='store_true',
                         help='also remove date directories past retention')
     parser.add_argument('--dry-run', action='store_true',
@@ -49,7 +52,8 @@ def main():
     print(f'store: {root}')
     print(f'window: since {since.isoformat()}')
 
-    counts = batch_records.capture(since=since, limit=args.limit, root=root)
+    counts = batch_records.capture(since=since, limit=args.limit, root=root,
+                                   retry_failed=args.retry_failed)
     print(f"candidates={counts['candidates']} captured={counts['captured']} "
           f"failed={counts['failed']} skipped={counts['skipped']}")
 

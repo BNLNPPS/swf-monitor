@@ -52,7 +52,10 @@ record off the room's screen the same way. `scripts/sysconfig-set.py`
 sets the SysConfig keys it is given (`KEY=VALUE`, the value read as
 JSON; `--by`, `--reason`, `--dry-run`) and records one `sysconfig_edit`
 action with the old and new values; the System page's editor replaces
-the whole document instead.
+the whole document instead. `scripts/node-guard-set.py QUEUE HOST
+{clear,pin,unpin,open}` records a person's decision on a node of the node
+guard's record, as the Node guard page's form does (`--by`, `--note`,
+`--dry-run`).
 
 ## Running one by hand
 

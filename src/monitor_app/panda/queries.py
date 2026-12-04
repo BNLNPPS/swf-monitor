@@ -875,6 +875,16 @@ def _compute_failurerate(nfailed, nfinished):
     return round((nfailed or 0) / denom, 4)
 
 
+def _compute_job_failurerate(counts):
+    """The job-level failure rate of _get_task_job_counts' counts, an Event
+    Service pass that finished with no event done (``nfinished_empty``)
+    counted as failed: PanDA ends such a pass finished, and a job that
+    produces no events has failed."""
+    empty = counts.get('nfinished_empty') or 0
+    return _compute_failurerate((counts['nfailed'] or 0) + empty,
+                                (counts['nfinished'] or 0) - empty)
+
+
 def _compute_avg_retries(nretries_finished, nfinished):
     """Average retries per successful job (0 = every job passed on its
     first attempt). Efficiency signal over the successes; complements the
@@ -928,6 +938,10 @@ def _get_task_job_counts(jeditaskids):
       attemptnr/maxattempt counts every failed record.
     - nfilesfinished: finished input files from the same file-level
       accounting — the denominator partner for nfinalfailed.
+    - nfinished_empty: finished job records of Event Service passes that
+      credited no event (jobsubstatus fg_stumble, set by the server's
+      fine-grained accounting), a subset of nfinished; the job-level
+      failure rate counts them failed (_compute_job_failurerate).
     - nretries_finished: sum of (attemptnr - 1) over finished job records —
       the retries consumed by the successes. Divided by nfinished it gives
       the average retries per successful job (0 = first-attempt pass), the
@@ -938,7 +952,7 @@ def _get_task_job_counts(jeditaskids):
     zero_counts = {'nactive': 0, 'nfinished': 0, 'nfailed': 0,
                    'nrunning': 0, 'nretries': 0, 'nfinalfailed': 0,
                    'nfilesfinished': 0, 'nretries_finished': 0,
-                   'maxattempt': None}
+                   'nfinished_empty': 0, 'maxattempt': None}
     if not jeditaskids:
         return {}
 
@@ -954,13 +968,14 @@ def _get_task_job_counts(jeditaskids):
                COUNT(*) AS n,
                SUM(CASE WHEN "attemptnr" > 1 THEN 1 ELSE 0 END) AS nretries_part,
                SUM(COALESCE("attemptnr", 1) - 1) AS retries_sum_part,
-               MAX(COALESCE("maxattempt", 3)) AS maxattempt_part
+               MAX(COALESCE("maxattempt", 3)) AS maxattempt_part,
+               SUM(CASE WHEN "jobsubstatus" = 'fg_stumble' THEN 1 ELSE 0 END) AS empty_part
         FROM (
-            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt"
+            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt", "jobsubstatus"
                 FROM "{PANDA_SCHEMA}"."jobsactive4"
                 WHERE "jeditaskid" IN ({placeholders})
             UNION ALL
-            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt"
+            SELECT "jeditaskid", "jobstatus", "attemptnr", "maxattempt", "jobsubstatus"
                 FROM "{PANDA_SCHEMA}"."jobsarchived4"
                 WHERE "jeditaskid" IN ({placeholders})
         ) combined
@@ -972,7 +987,8 @@ def _get_task_job_counts(jeditaskids):
     try:
         with connections['panda'].cursor() as cursor:
             cursor.execute(sql, params)
-            for tid, jobstatus, n, nretries_part, retries_sum_part, maxattempt_part in cursor.fetchall():
+            for (tid, jobstatus, n, nretries_part, retries_sum_part, maxattempt_part,
+                 empty_part) in cursor.fetchall():
                 cat = status_to_cat.get(jobstatus)
                 if cat is not None:
                     counts[tid][f'n{cat}'] += n
@@ -984,6 +1000,7 @@ def _get_task_job_counts(jeditaskids):
                     counts[tid]['nclosed'] = counts[tid].get('nclosed', 0) + n
                 if cat == 'finished':
                     counts[tid]['nretries_finished'] += retries_sum_part or 0
+                    counts[tid]['nfinished_empty'] += empty_part or 0
                 if maxattempt_part is not None:
                     current = counts[tid].get('maxattempt')
                     counts[tid]['maxattempt'] = max(
@@ -1123,12 +1140,12 @@ def list_tasks(days=7, status=None, username=None, taskname=None,
     # NULL in this deployment. Alarms use the final-failure rate.
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     job_counts = _get_task_job_counts([t['jeditaskid'] for t in tasks])
     for t in tasks:
         c = job_counts.get(t['jeditaskid'], dict(zero))
         t.update(c)
-        t['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+        t['computed_failurerate'] = _compute_job_failurerate(c)
         t['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
         t['computed_progress'] = _compute_progress(c['nactive'], c['nfinished'], c['nfailed'])
         t['avg_retries_success'] = _compute_avg_retries(
@@ -2329,8 +2346,15 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
     - allocated: cores × wall time of every job that ran, finished or
       failed (a failed job holds its allocation like any other);
     - used: cpuconsumptiontime of finished jobs, the CPU that produced
-      results; efficiency is used over allocated;
-    - failed_core_hours: the allocation held by failed jobs (wasted).
+      results; efficiency is used over allocated. An Event Service
+      consumer job's PanDA CPU time is the pilot's own process, not its
+      slots', so its used core-hours are its allocation times its
+      measured saved-processing share, whatever its status (the stored
+      measure, compute_efficiency.stored_es_fractions; COMPUTE_EFFICIENCY.md,
+      Event Service jobs); a job not yet measured keeps PanDA's figure and
+      is counted in es_unmeasured, beside es_jobs;
+    - failed_core_hours: the allocation held by failed jobs (wasted),
+      less the measured saved processing of failed Event Service jobs.
 
     job_count counts finished jobs; failed_count counts jobs ending
     'failed' in the window by end time (a failed job that never started
@@ -2398,30 +2422,37 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
     inner_fields = (
         '"computingsite", "produsername", "jobstatus", '
         '"cpuconsumptiontime", "actualcorecount", "corecount", '
-        '"starttime", "endtime"'
+        '"starttime", "endtime", "pandaid", "eventservice"'
     )
 
     # Allocation is held by every job that ran, finished or failed; used CPU
     # is what finished jobs consumed; the allocation held by failed jobs is
-    # reported on its own as failed_core_hours (wasted).
+    # reported on its own as failed_core_hours (wasted). Event Service
+    # consumer jobs leave the database as (pandaid, allocated hours, PanDA
+    # CPU hours, finished) for the measured correction in _raw_metrics.
+    from ..compute_efficiency import ES_CONSUMERS, stored_es_fractions
     ran = '"starttime" IS NOT NULL AND "endtime" IS NOT NULL'
+    es = f'COALESCE("eventservice", 0) IN ({",".join(map(str, ES_CONSUMERS))})'
+    alloc = ('EXTRACT(EPOCH FROM ("endtime" - "starttime"))'
+             ' * COALESCE("actualcorecount", "corecount", 1)')
     agg_cols = f"""
         COUNT(*) FILTER (WHERE "jobstatus" = 'finished') as job_count,
-        COALESCE(SUM(
-            EXTRACT(EPOCH FROM ("endtime" - "starttime"))
-            * COALESCE("actualcorecount", "corecount", 1)
-        ) FILTER (WHERE {ran}), 0) / 3600.0 as allocated_core_hours,
+        COALESCE(SUM({alloc}) FILTER (WHERE {ran}), 0) / 3600.0 as allocated_core_hours,
         COALESCE(SUM("cpuconsumptiontime")
-                 FILTER (WHERE "jobstatus" = 'finished'), 0) / 3600.0 as used_core_hours,
+                 FILTER (WHERE "jobstatus" = 'finished' AND NOT {es}), 0) / 3600.0 as used_core_hours,
         COALESCE(SUM(
             EXTRACT(EPOCH FROM ("endtime" - "starttime"))
         ) FILTER (WHERE {ran}), 0) / 3600.0 as wall_hours,
         COUNT(*) FILTER (WHERE "jobstatus" = 'failed') as failed_count,
-        COALESCE(SUM(
-            EXTRACT(EPOCH FROM ("endtime" - "starttime"))
-            * COALESCE("actualcorecount", "corecount", 1)
-        ) FILTER (WHERE "jobstatus" = 'failed' AND {ran}), 0) / 3600.0 as failed_core_hours
+        COALESCE(SUM({alloc}) FILTER (WHERE "jobstatus" = 'failed' AND {ran}), 0) / 3600.0
+            as failed_core_hours,
+        ARRAY_AGG(ARRAY[
+            "pandaid"::float8, ({alloc})::float8 / 3600.0,
+            COALESCE("cpuconsumptiontime", 0)::float8 / 3600.0,
+            CASE WHEN "jobstatus" = 'finished' THEN 1.0 ELSE 0.0 END
+        ]) FILTER (WHERE {es} AND {ran}) as es_jobs
     """
+    es_measured = {}
 
     def _run(group_col=None):
         select = f'"{group_col}", {agg_cols}' if group_col else agg_cols
@@ -2441,14 +2472,28 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             return cursor.fetchall()
 
     def _raw_metrics(row, offset=0):
-        return {
+        values = {
             'job_count': int(row[offset] or 0),
             'allocated_core_hours': float(row[offset + 1]),
             'used_core_hours': float(row[offset + 2]),
             'wall_hours': float(row[offset + 3]),
             'failed_count': int(row[offset + 4] or 0),
             'failed_core_hours': float(row[offset + 5]),
+            'es_jobs': 0,
+            'es_unmeasured': 0,
         }
+        for pandaid, hours, cpu_hours, finished in row[offset + 6] or []:
+            values['es_jobs'] += 1
+            share = es_measured.get(int(pandaid))
+            if share is None:
+                values['es_unmeasured'] += 1
+                if finished:
+                    values['used_core_hours'] += cpu_hours
+                continue
+            values['used_core_hours'] += hours * share
+            if not finished:
+                values['failed_core_hours'] -= hours * share
+        return values
 
     def _rounded_metrics(values, precision=1):
         return {
@@ -2458,9 +2503,12 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             'wall_hours': round(values['wall_hours'], precision),
             'failed_count': values['failed_count'],
             'failed_core_hours': round(values['failed_core_hours'], precision),
+            'es_jobs': values['es_jobs'],
+            'es_unmeasured': values['es_unmeasured'],
         }
 
     try:
+        es_measured.update(stored_es_fractions())
         series = []
         series_raw = []
         execute_series = []
@@ -2526,7 +2574,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             metric_names = (
                 'job_count', 'allocated_core_hours',
                 'used_core_hours', 'wall_hours', 'failed_count',
-                'failed_core_hours',
+                'failed_core_hours', 'es_jobs', 'es_unmeasured',
             )
             merged = {}            # (bucket, queue, label) -> raw metrics
             per_queue = {}         # queue -> {label: weight}
@@ -2554,7 +2602,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             metric_names = (
                 'job_count', 'allocated_core_hours',
                 'used_core_hours', 'wall_hours', 'failed_count',
-                'failed_core_hours',
+                'failed_core_hours', 'es_jobs', 'es_unmeasured',
             )
             totals_raw = {name: 0 for name in metric_names}
             sites_raw = {}
@@ -2578,7 +2626,7 @@ def resource_usage(days=30, site=None, username=None, taskid=None,
             totals = _rounded_metrics(_raw_metrics(rows[0])) if rows else {
                 'job_count': 0, 'allocated_core_hours': 0,
                 'used_core_hours': 0, 'wall_hours': 0, 'failed_count': 0,
-                'failed_core_hours': 0,
+                'failed_core_hours': 0, 'es_jobs': 0, 'es_unmeasured': 0,
             }
 
             by_site = []
@@ -2632,6 +2680,31 @@ PAYLOAD_STAGE_ORDER = [
     'input', 'simulation', 'events', 'reconstruction', 'metadata',
     'logs', 'validation', 'registration',
 ]
+
+
+# A pilot that runs several jobs in turn writes them all to one stdout:
+# each job's part opens with "processing PanDA job <id>" and the pilot
+# writes "Ready for new job" between one job and the next.
+_PILOT_JOB_RE = re.compile(r'\| processing PanDA job (\d+)\b')
+_PILOT_NEXT_JOB = 'Ready for new job'
+
+
+def pilot_log_section(text, pandaid):
+    """The part of a pilot's stdout that belongs to job ``pandaid``: the
+    whole text when the log names no job, the job's own part when it names
+    this one, and '' when it names only other jobs."""
+    lines = (text or '').splitlines(keepends=True)
+    named = [(i, int(m.group(1))) for i, line in enumerate(lines)
+             for m in [_PILOT_JOB_RE.search(line)] if m]
+    if not named:
+        return text
+    own = [i for i, p in named if p == int(pandaid)]
+    if not own:
+        return ''
+    at = own[0]
+    begin = next((k + 1 for k in range(at - 1, -1, -1) if _PILOT_NEXT_JOB in lines[k]), 0)
+    end = next((k for k in range(at + 1, len(lines)) if _PILOT_NEXT_JOB in lines[k]), len(lines))
+    return ''.join(lines[begin:end])
 
 
 def _payload_report(conn, pandaid):
@@ -2994,20 +3067,12 @@ def condor_log_events(batchlog_url, timeout_s=BATCH_LOG_TIMEOUT_S):
     """
     if not batchlog_url:
         return None
-    import ssl
-    import urllib.request
+    from .. import harvester_logs
 
-    # The SCDF log hosts serve these over TLS with a chain this host's
-    # trust store does not carry. The content is an operational log
-    # inside the facility and no credential travels either way.
-    context = ssl._create_unverified_context()
     try:
-        request = urllib.request.Request(
-            batchlog_url, headers={'User-Agent': 'swf-monitor/study_job'})
-        with urllib.request.urlopen(request, timeout=timeout_s,
-                                    context=context) as response:
-            body = response.read(BATCH_LOG_MAX_BYTES).decode(
-                'utf-8', errors='replace')
+        body = harvester_logs.fetch_text(
+            batchlog_url, agent='swf-monitor/study_job',
+            timeout_s=timeout_s, max_bytes=BATCH_LOG_MAX_BYTES)
     except Exception as e:                                   # noqa: BLE001
         logger.error('condor log fetch failed for %s: %s', batchlog_url, e)
         return {'source': batchlog_url,
@@ -3337,7 +3402,9 @@ def study_job(pandaid, include_batch_reason=False, include_log_analysis=True,
                             direct_url, timeout=30, verify=False,
                         )
                         if resp.status_code == 200 and resp.text:
-                            log_text = resp.text
+                            # The worker's pilot log, which holds every job
+                            # the pilot ran: this job's part only.
+                            log_text = pilot_log_section(resp.text, pandaid)
                             log_source = (
                                 'nersc_portal'
                                 if 'portal.nersc.gov' in direct_url
@@ -3412,57 +3479,98 @@ def _es_range_query(conn, where_sql, params, cap, consumer_ids=None):
     ``<task>-<pandaid>-<file>-<process>-<attempt>`` (task_event_module.py
     decomposes it in that order); the same string is composed here for
     reading pilot logs against the record.
+
+    The counts are made in the database and only the ``cap`` rows are
+    read: a fine-grained task holds a row per event range and attempt,
+    20 million for task 42226, whose task page timed out reading them all
+    (2026-11-29).
     """
-    sql = f"""
+    table = f'"{PANDA_SCHEMA}"."jedi_events"'
+    every = consumer_ids is None
+    ids = sorted(set(int(i) for i in consumer_ids)) if not every else []
+    consumer_sql = 'TRUE' if every else '"pandaid" = ANY(%s)'
+    consumer_params = [] if every else [ids]
+    span_sql = ('CASE WHEN "def_min_eventid" IS NOT NULL AND "def_max_eventid" IS NOT NULL '
+                'THEN "def_max_eventid" - "def_min_eventid" + 1 ELSE 0 END')
+    done_sql = ', '.join(str(int(s)) for s in ES_RANGE_DONE)
+    # One row per range: its span, whether any row of it is done, and the
+    # row under its latest jobset. A successor consumer gets its own jobset
+    # with its own copy of the bookkeeping rows, so a range's current state
+    # is that row; the range counts are taken over those, one per range.
+    # The latest row is the largest of (pandaid, status, attemptnr) packed
+    # into one integer, a plain MAX with no sort within the range: status
+    # below 1000, attemptnr from 0 to 998 stored plus one, 0 for none.
+    ranges_sql = f"""
+        WITH r AS (
+            SELECT MAX({span_sql}) AS span,
+                   BOOL_OR("status" IN ({done_sql})) AS done,
+                   MAX("pandaid"::bigint * 1000000 + "status" * 1000
+                       + COALESCE("attemptnr" + 1, 0))
+                       FILTER (WHERE NOT ({consumer_sql})) AS latest
+            FROM {table} WHERE {where_sql}
+            GROUP BY "fileid", "job_processid"),
+        b AS (
+            SELECT done, MOD(latest, 1000000) / 1000 AS bk_status,
+                   NULLIF(MOD(latest, 1000), 0) - 1 AS bk_attempt
+            FROM r WHERE latest IS NOT NULL)
+        SELECT 'totals', NULL::bigint, COUNT(*), COALESCE(SUM(span), 0),
+               COALESCE(SUM(CASE WHEN done THEN span ELSE 0 END), 0)
+        FROM r
+        UNION ALL
+        SELECT 'bookkeeping', bk_status, COUNT(*), MIN(bk_attempt), MAX(bk_attempt)
+        FROM b
+        -- A completed successor owns the range now. An earlier jobset's
+        -- cancelled copy is history, not a cancellation of the saved work.
+        WHERE NOT (bk_status = 4 AND done)
+        GROUP BY bk_status
+    """
+    attempts_sql = f"""
+        SELECT "status", "error_code", COUNT(*), MIN("attemptnr"), MAX("attemptnr")
+        FROM {table} WHERE ({where_sql}) AND {consumer_sql}
+        GROUP BY "status", "error_code"
+    """
+    ids_sql = f'SELECT "pandaid", COUNT(*) FROM {table} WHERE {where_sql} GROUP BY "pandaid"'
+    rows_sql = f"""
         SELECT "jeditaskid", "pandaid", "fileid", "job_processid", "status",
                "def_min_eventid", "def_max_eventid", "processed_upto_eventid",
                "attemptnr", "error_code", "error_diag"
-        FROM "{PANDA_SCHEMA}"."jedi_events"
+        FROM {table}
         WHERE {where_sql}
         ORDER BY "pandaid", "job_processid"
+        LIMIT %s
     """
-    consumer_ids = set(int(i) for i in consumer_ids) if consumer_ids is not None else None
-    range_counts = {}
-    attempt_counts = {}
-    rows = []
+    consumer_set = set(ids)
+
+    def _count(status, ecode, n, amin, amax):
+        return {'status': status, 'label': ES_RANGE_STATUS.get(status, str(status)),
+                'error_code': ecode, 'n': int(n), 'attempts_min': amin, 'attempts_max': amax}
+
+    distinct = events_requested = events_done = 0
+    range_counts, attempt_counts, rows = [], [], []
     total = 0
-    consumers = set()
-    jobsets = set()
-    distinct = {}
-    # A successor consumer gets its own jobset with its own copy of the
-    # bookkeeping rows, so a range's current state is the row under its
-    # latest jobset; the range counts are taken over those, one per range.
-    latest_bookkeeping = {}
-
-    def _count(table, key, status, attempt, ecode):
-        c = table.setdefault(key, {
-            'status': status, 'label': ES_RANGE_STATUS.get(status, str(status)),
-            'error_code': ecode, 'n': 0, 'attempts_min': None, 'attempts_max': None})
-        c['n'] += 1
-        if attempt is not None:
-            c['attempts_min'] = attempt if c['attempts_min'] is None else min(c['attempts_min'], attempt)
-            c['attempts_max'] = attempt if c['attempts_max'] is None else max(c['attempts_max'], attempt)
-
+    consumers, jobsets = set(), set()
     with conn.cursor() as cursor:
-        cursor.execute(sql, params)
-        for r in cursor.fetchall():
-            (taskid, pid, fileid, procid, status, emin, emax, upto,
-             attempt, ecode, ediag) = r
-            total += 1
-            is_consumer = consumer_ids is None or pid in consumer_ids
-            (consumers if is_consumer else jobsets).add(pid)
-            span = (emax - emin + 1) if emin is not None and emax is not None else 0
-            key = (fileid, procid)
-            done = status in ES_RANGE_DONE
-            prev = distinct.get(key)
-            distinct[key] = (span, done or (prev[1] if prev else False))
-            if is_consumer:
-                _count(attempt_counts, (status, ecode), status, attempt, ecode)
+        cursor.execute(ranges_sql, consumer_params + list(params))
+        for kind, status, n, a, b in cursor.fetchall():
+            if kind == 'totals':
+                distinct, events_requested, events_done = int(n), int(a), int(b)
             else:
-                held = latest_bookkeeping.get(key)
-                if held is None or pid > held[0]:
-                    latest_bookkeeping[key] = (pid, status, attempt)
-            if len(rows) < cap:
+                range_counts.append(_count(int(status), None, n,
+                                           None if a is None else int(a),
+                                           None if b is None else int(b)))
+        cursor.execute(attempts_sql, list(params) + consumer_params)
+        for status, ecode, n, amin, amax in cursor.fetchall():
+            attempt_counts.append(_count(status, ecode, n, amin, amax))
+        cursor.execute(ids_sql, list(params))
+        for pid, n in cursor.fetchall():
+            total += int(n)
+            (consumers if every or pid in consumer_set else jobsets).add(pid)
+        if cap:
+            cursor.execute(rows_sql, list(params) + [int(cap)])
+            for (taskid, pid, fileid, procid, status, emin, emax, upto,
+                 attempt, ecode, ediag) in cursor.fetchall():
+                is_consumer = every or pid in consumer_set
+                span = (emax - emin + 1) if emin is not None and emax is not None else 0
                 rows.append({
                     'range_id': f'{taskid}-{pid}-{fileid}-{procid}-{attempt}',
                     'keyed': 'consumer' if is_consumer else 'jobset',
@@ -3478,21 +3586,15 @@ def _es_range_query(conn, where_sql, params, cap, consumer_ids=None):
                     'error_code': ecode,
                     'error_diag': ediag,
                 })
-    for key, (_pid, status, attempt) in latest_bookkeeping.items():
-        # A completed successor owns the range now. An earlier jobset's
-        # cancelled copy is history, not a cancellation of the saved work.
-        if status == 4 and distinct[key][1]:
-            continue
-        _count(range_counts, (status,), status, attempt, None)
     return {
         'total': total,
-        'ranges': len(distinct),
+        'ranges': distinct,
         'consumers': len(consumers),
         'jobsets': sorted(jobsets),
-        'events_requested': sum(span for span, _ in distinct.values()),
-        'events_done': sum(span for span, done in distinct.values() if done),
-        'range_counts': sorted(range_counts.values(), key=lambda c: c['status']),
-        'attempt_counts': sorted(attempt_counts.values(),
+        'events_requested': events_requested,
+        'events_done': events_done,
+        'range_counts': sorted(range_counts, key=lambda c: c['status']),
+        'attempt_counts': sorted(attempt_counts,
                                  key=lambda c: (c['status'], c['error_code'] or 0)),
         'rows': rows,
         'truncated': bool(cap) and total > len(rows),
@@ -4529,12 +4631,12 @@ def build_tasks_window(days=7, cap=5000, status=None):
 
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     job_counts = _get_task_job_counts([t['jeditaskid'] for t in tasks])
     for t in tasks:
         c = job_counts.get(t['jeditaskid'], dict(zero))
         t.update(c)
-        t['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+        t['computed_failurerate'] = _compute_job_failurerate(c)
         t['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
         t['computed_progress'] = _compute_progress(c['nactive'], c['nfinished'], c['nfailed'])
         t['avg_retries_success'] = _compute_avg_retries(
@@ -4737,10 +4839,10 @@ def get_task(jeditaskid):
     task = row_to_dict(row, TASK_LIST_FIELDS)
     zero = {'nactive': 0, 'nfinished': 0, 'nfailed': 0, 'nrunning': 0,
             'nretries': 0, 'nfinalfailed': 0, 'nfilesfinished': 0,
-            'nretries_finished': 0}
+            'nretries_finished': 0, 'nfinished_empty': 0}
     c = _get_task_job_counts([jeditaskid]).get(jeditaskid, dict(zero))
     task.update(c)
-    task['computed_failurerate'] = _compute_failurerate(c['nfailed'], c['nfinished'])
+    task['computed_failurerate'] = _compute_job_failurerate(c)
     task['computed_finalfailurerate'] = _compute_failurerate(c['nfinalfailed'], c['nfilesfinished'])
     task['avg_retries_success'] = _compute_avg_retries(
         c.get('nretries_finished'), c['nfinished'])

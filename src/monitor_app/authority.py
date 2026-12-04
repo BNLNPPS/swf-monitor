@@ -58,6 +58,14 @@ OPS_KEY = 'ops'
 OPS_MEANING = ('Act on the production system, administer accounts, and set '
                'request priorities, as operations.')
 ROLE_KEYS = (PAC_KEY, OPS_KEY)
+#: Convener: the physics working groups an account convenes, a list of PWG
+#: names granted by hand on the User admin page. A convener of a PWG a
+#: request names may record a review of it (approved or returned, with a
+#: comment). The review is informational: nothing is gated on it (Torre
+#: Wenaus, 2026-12-01).
+CONVENER_KEY = 'convener'
+CONVENER_MEANING = ('Review requests of the working groups convened, as a '
+                    'PWG convener.')
 
 #: What a person may do at each level, as they read it on their account page.
 RIGHTS_MEANING = {
@@ -81,7 +89,7 @@ def empty_authority():
     """The record an account with nothing written resolves to."""
     return {'eic': None, 'rights': None, 'github': '', 'eic_at': '',
             'check_failed': '', 'check_failed_at': '',
-            'pac': False, 'ops': False}
+            'pac': False, 'ops': False, 'convener': []}
 
 
 def _record_from(stored):
@@ -95,6 +103,9 @@ def _record_from(stored):
     if rights in RIGHTS_VALUES:
         record['rights'] = rights
     record['pac'] = stored.get(PAC_KEY) is True
+    convener = stored.get(CONVENER_KEY)
+    if isinstance(convener, list):
+        record['convener'] = [g for g in convener if isinstance(g, str) and g.strip()]
     # The former rights rung reads as the role, so a record written before
     # the roles existed keeps what it had.
     record['ops'] = stored.get(OPS_KEY) is True or rights == RIGHTS_OPS
@@ -307,6 +318,30 @@ def set_role(username, role, held):
             and get_authority(username).get('rights') == RIGHTS_OPS:
         changes['rights'] = RIGHTS_BASIC
     return _write(username, changes)
+
+
+def set_convener(username, pwgs):
+    """Set the working groups an account convenes: a list of PWG names,
+    replacing the list held; an empty list or None clears the role. A
+    person's setter, like ``set_role``."""
+    if pwgs is None:
+        pwgs = []
+    if not isinstance(pwgs, (list, tuple)) or not all(isinstance(g, str) for g in pwgs):
+        raise AuthorityError('convener must be a list of working group names')
+    names = []
+    for g in pwgs:
+        g = g.strip()
+        if g and g not in names:
+            names.append(g)
+    return _write(username, {CONVENER_KEY: names or None})
+
+
+def convenes(record, pwgs):
+    """Whether a record convenes any of the working groups ``pwgs``."""
+    if not isinstance(record, dict):
+        record = get_authority(record)
+    held = set(record.get('convener') or ())
+    return bool(held and held.intersection(pwgs or ()))
 
 
 def set_pac(username, pac):

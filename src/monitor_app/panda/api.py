@@ -72,7 +72,8 @@ def tasks_list(request):
         plus nactive / nfinished / nfailed / nrunning / nretries aggregated
         from job tables, nfinalfailed / nfilesfinished from JEDI file-level
         accounting (retry-exhausted and finished input files), and computed
-        helpers computed_failurerate (all failed job records) /
+        helpers computed_failurerate (all failed job records, with the
+        Event Service passes that finished with no event done) /
         computed_finalfailurerate (retry-exhausted input files only, used
         by alarms) / avg_retries_success (average retries per finished
         job; 0 = first-attempt pass).

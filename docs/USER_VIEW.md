@@ -53,6 +53,9 @@ user nav takes the class `nav-user-item` for the blue.
   newest edition with a task of its own: a production edition over an
   EVGEN-stage record, a current edition over a withdrawn one, then the
   newest release (`pcs.views._campaign_plan_state`).
+- Request list is the production requests page (`pcs/requests/`,
+  swf-epicprod PCS_DATASET_REQUEST_WORKFLOW.md, The request list); the
+  Google Form is no longer used.
 - The home page is the production root with the parameter; the hub
   view renders the user home template there. `pcs/user/` redirects to
   it.

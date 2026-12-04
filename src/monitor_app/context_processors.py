@@ -14,6 +14,8 @@ def _active_nav(request):
     tag_type = kwargs.get('tag_type')
 
     pcs_questionnaire_names = {
+        'pcs_requests_list',
+        'pcs_request_composer',
         'questionnaires_list',
         'questionnaire_import',
         'questionnaire_detail',

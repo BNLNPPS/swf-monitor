@@ -124,6 +124,23 @@ keeps PanDA's status and is counted separately (`es_unmeasured`, beside
 `es_jobs`). The share of an ended job does not change and is kept for the
 life of the process.
 
+The share is also kept in the store (`es_saved_fraction:v1`), so other
+readers take it without reading the job's report, which costs about half a
+second a job. The hourly producer measures and stores the share of every
+Event Service job as it ends, trials and canaries included, since the
+readers below count every job. A share read before the job's record is final (no harness end mark,
+and the job ended less than a day ago) is stored as provisional and
+measured again by the hourly producer until it is final.
+
+The CPU-efficiency measure on Site compute usage (`panda_resource_usage`)
+and the daily assessment's resource usage read the stored share. PanDA's
+CPU time for an Event Service job covers the pilot's own process, not the
+job's slots: a Perlmutter job holding 128 cores for four hours records one
+or two core-hours. Both take such a job's used core-hours as its allocation
+times its stored share, whatever its status, and leave a failed job's saved
+part out of its failed core-hours. A job with no stored share keeps
+PanDA's CPU time and is counted in `es_unmeasured`.
+
 OSG queues are split by recorded execution site. Historical jobs without
 that field use the existing worker-host site mapping; Fir and CNAF host
 patterns are recognized explicitly. Unknown sites remain visible. Site

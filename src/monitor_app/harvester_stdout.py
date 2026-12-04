@@ -29,13 +29,12 @@ import gzip
 import json
 import logging
 import os
-import ssl
-import urllib.request
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.conf import settings
 from django.db import connections
 
+from . import harvester_logs
 from .panda.constants import PANDA_SCHEMA
 
 logger = logging.getLogger(__name__)
@@ -154,18 +153,12 @@ def candidates(since, finished=False, limit=None):
 def _fetch(url):
     """The stdout as gzip bytes and its text length. The server serves
     it gzip-encoded under a .out name and the bytes are kept as they
-    came; the chain of its TLS certificate is not in this host's trust
-    store, and no credential travels either way."""
-    context = ssl._create_unverified_context()
-    request = urllib.request.Request(
-        url, headers={'User-Agent': 'swf-monitor/harvester-stdout',
-                      'Accept-Encoding': 'gzip'})
-    with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT_S, context=context) as response:
-        raw = response.read(FETCH_MAX_BYTES)
-        encoding = (response.headers.get('Content-Encoding') or '').lower()
-    if encoding == 'gzip' or raw[:2] == b'\x1f\x8b':
-        text_len = len(gzip.decompress(raw))
-        return raw, text_len
+    came (monitor_app.harvester_logs)."""
+    raw, compressed = harvester_logs.fetch(
+        url, agent='swf-monitor/harvester-stdout',
+        timeout_s=FETCH_TIMEOUT_S, max_bytes=FETCH_MAX_BYTES)
+    if compressed:
+        return raw, len(gzip.decompress(raw))
     return gzip.compress(raw), len(raw)
 
 
