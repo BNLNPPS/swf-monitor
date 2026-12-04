@@ -831,6 +831,18 @@ ACTION_DEFAULTS = {
                        "jobs fail, with the trip's evidence: production "
                        "stopped a task by itself.",
     },
+    'cilogon_state': {
+        'sublevel': 'high', 'live': True,
+        'description': "The CILogon watch saw the token issuer start or stop "
+                       "refusing storage tokens (swf-epicprod "
+                       "CONTINUOUS_PRODUCTION.md, CILogon holds).",
+    },
+    'cilogon_release': {
+        'sublevel': 'normal', 'live': False,
+        'description': "The CILogon watch asked to resume a task the task "
+                       "guard paused for CILogon's refusals; the resume "
+                       "itself is the task operation record.",
+    },
     'task_failure_guard_shadow': {
         'sublevel': 'low', 'live': False,
         'description': "What the task guard's shadow rule would have paused; "
