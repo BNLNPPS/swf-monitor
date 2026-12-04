@@ -272,9 +272,10 @@ def es_saved_fraction(pandaid, status, pilot_error, start, end):
     """The share of an ended Event Service job's slot time spent processing
     events whose output was saved (the job page's measured saved
     processing, panda/queries.py es_slot_timeline), from the harness's own
-    record; None when the job has no record that measures it. A measured
-    value never changes, so it is kept for the process's life, and an ended
-    job's value is kept in the store (``store_es_fractions``)."""
+    record; None when the job has no record that measures it. A final
+    measure never changes, so it is kept for the process's life; one read
+    from a live or unsettled record is measured again at the next call. An
+    ended job's value is kept in the store (``store_es_fractions``)."""
     if not _es_loaded:
         _es_fractions.update(stored_es_fractions(final_only=True))
         _es_loaded.append(True)
@@ -288,14 +289,16 @@ def es_saved_fraction(pandaid, status, pilot_error, start, end):
     fraction = (timeline or {}).get('saved_processing_fraction')
     if fraction is not None:
         fraction = min(1.0, max(0.0, float(fraction)))
-        _es_fractions[pandaid] = fraction
         ended = end if isinstance(end, datetime) else (
             datetime.fromisoformat(str(end)) if end else None)
         if ended is not None and ended.tzinfo is None:
             ended = ended.replace(tzinfo=timezone.utc)
         settled = ended is not None and datetime.now(timezone.utc) - ended >= ES_RECORD_SETTLED
         if not timeline.get('live'):
-            _es_new[pandaid] = (fraction, bool(timeline.get('normal_end') or settled))
+            final = bool(timeline.get('normal_end') or settled)
+            _es_new[pandaid] = (fraction, final)
+            if final:
+                _es_fractions[pandaid] = fraction
     return fraction
 
 

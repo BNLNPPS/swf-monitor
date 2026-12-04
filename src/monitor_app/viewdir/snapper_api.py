@@ -285,9 +285,11 @@ def segfault_findings_api(request):
                          'title': entry.title, 'standing': entry.status})
 
 
-def _delegation_body(request, who_field):
-    """The JSON body and the acting account: a signed-in person acts as
-    themselves; a service token may name who acts in ``who_field``."""
+def _delegation_body(request):
+    """The JSON object body and the acting account. The caller acts as
+    the account it authenticated as, by token or by session: the delegate
+    and group checks are made against that account, so a body cannot name
+    another."""
     import json as _json
     if not request.user.is_authenticated:
         return None, None, JsonResponse({'error': 'a token or a signed-in account is required'}, status=403)
@@ -295,9 +297,9 @@ def _delegation_body(request, who_field):
         body = _json.loads(request.body or b'{}')
     except ValueError:
         return None, None, JsonResponse({'error': 'the body must be JSON'}, status=400)
-    who = (str(body.get(who_field) or request.user.username) if request.auth is not None
-           else request.user.username)
-    return body, who, None
+    if not isinstance(body, dict):
+        return None, None, JsonResponse({'error': 'the body must be a JSON object'}, status=400)
+    return body, request.user.username, None
 
 
 @api_view(['POST'])
@@ -306,10 +308,10 @@ def _delegation_body(request, who_field):
 def segfault_delegate_api(request, name):
     """POST /api/segfaults/findings/<name>/delegations/ — delegate the
     finding (its name or f-N) to a person or a delegate group, JSON body
-    {delegate, ask, delegated_by (token only)} (swf-epicprod
+    {delegate, ask}, acting as the caller (swf-epicprod
     docs/SEGFAULT_DELEGATION.md)."""
     from ..segfaults import delegate_finding
-    body, who, refused = _delegation_body(request, 'delegated_by')
+    body, who, refused = _delegation_body(request)
     if refused:
         return refused
     try:
@@ -323,10 +325,10 @@ def segfault_delegate_api(request, name):
 @permission_classes([AllowAny])
 def segfault_delegation_reply_api(request, name, delegation_id):
     """POST /api/segfaults/findings/<name>/delegations/<id>/ — the
-    delegate's reply, JSON body {state: accepted|answered|returned, text,
-    replied_by (token only)}."""
+    delegate's reply, JSON body {state: accepted|answered|returned, text},
+    acting as the caller."""
     from ..segfaults import reply_delegation
-    body, who, refused = _delegation_body(request, 'replied_by')
+    body, who, refused = _delegation_body(request)
     if refused:
         return refused
     try:

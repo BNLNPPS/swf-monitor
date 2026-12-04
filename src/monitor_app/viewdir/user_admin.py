@@ -22,6 +22,7 @@ Model: docs/AUTHORITY.md.
 import json
 
 from django.contrib.auth import get_user_model
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_http_methods
@@ -158,18 +159,21 @@ def user_rights_set(request):
         return JsonResponse({'error': 'rights, pac, ops or convener is required'},
                             status=400)
     try:
-        record = None
-        if 'rights' in body:
-            rights = body.get('rights')
-            if rights == '':
-                rights = None
-            record = set_rights(username, rights)
-        if 'pac' in body:
-            record = set_pac(username, bool(body.get('pac')))
-        if 'ops' in body:
-            record = set_ops(username, bool(body.get('ops')))
-        if 'convener' in body:
-            record = set_convener(username, body.get('convener'))
+        # One transaction: a refused field leaves the account as it was,
+        # not with the fields before it granted.
+        with transaction.atomic():
+            record = None
+            if 'rights' in body:
+                rights = body.get('rights')
+                if rights == '':
+                    rights = None
+                record = set_rights(username, rights)
+            if 'pac' in body:
+                record = set_pac(username, bool(body.get('pac')))
+            if 'ops' in body:
+                record = set_ops(username, bool(body.get('ops')))
+            if 'convener' in body:
+                record = set_convener(username, body.get('convener'))
     except AuthorityError as e:
         return JsonResponse({'error': str(e)}, status=400)
     return JsonResponse({'username': username, 'authority': record,

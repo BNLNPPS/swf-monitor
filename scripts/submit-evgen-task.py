@@ -1070,6 +1070,13 @@ def main():
             # An Event Service trial is already one job of the task's shape
             # at the trial's events, its RECO under the trial root with the
             # lifetime (swf_epicprod.production_es.trial_settings and apply).
+            # PCS builds it so, and the spec then carries its trial settings;
+            # --trial cannot bound a production Event Service spec.
+            if not t:
+                _log('ERROR: an Event Service trial is composed in PCS (its spec '
+                     'carries the trial settings); --trial does not bound a '
+                     'production Event Service spec')
+                return 2
             spec['skipScout'] = True
         else:
             spec['csvRows'] = list(spec['csvRows'])[:1]
