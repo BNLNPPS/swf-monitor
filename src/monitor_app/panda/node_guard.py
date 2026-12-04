@@ -204,6 +204,10 @@ def window_rows(window_h, queues=()):
                     # 80): the guard's own action, never evidence about the node
                     'declined': status == 'failed' and '80' in (str(exe or '').strip(),
                                                                 str(trans or '').strip()),
+                    # CILogon refused the storage token (exit 90 at the
+                    # landing, 91 at upload): every node's jobs alike
+                    'token_refused': status == 'failed' and bool(
+                        {'90', '91'} & {str(exe or '').strip(), str(trans or '').strip()}),
                     # the batch worker went away under the job (taskbuffer
                     # 300, "The worker was cancelled while the job was
                     # running") with no pilot, payload or transformation
