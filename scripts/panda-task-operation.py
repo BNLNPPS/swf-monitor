@@ -29,12 +29,6 @@ reassign_settle then watches it, without sending anything, and repays when
 JEDI is done. A paused task is resumed before it is moved: moved while
 paused, it ends in 'reassigning', which nothing on the ePIC JEDI releases
 (_resume_before_move).
-
-Abort (PanDA kill) ends a task in 'aborted' and kills its jobs. It is run by
-hand from this script only, for a task the operator orders aborted; the task
-page and the operations agent do not offer it, since plain retry refuses an
-aborted task (operator decision 2026-08-11). Verified when the task reads
-'aborting' or 'aborted'.
 """
 import argparse
 import json
@@ -52,7 +46,7 @@ DEFAULT_AUTH_VO = "EIC.production"
 # Single-op verbs whose PanDA acceptance is followed by task-state
 # verification. Single-op retry_failures keeps its fire-and-report
 # behavior for the compose page; batch retry_failures verifies.
-STATE_CHANGE_OPERATIONS = ("pause", "resume", "finish", "abort")
+STATE_CHANGE_OPERATIONS = ("pause", "resume", "finish")
 BATCH_OPERATIONS = ("pause", "resume", "retry_failures", "finish", "reassign")
 # A retried task has left these states once JEDI acts on the command.
 RETRY_TERMINAL_STATUSES = (
@@ -257,8 +251,6 @@ def _inside_pclient(payload_path):
         result = client.retry_task(jedi_task_id, new_parameters=new_parameters)
     elif operation == "finish":
         result = Client.finishTask(jedi_task_id, False)
-    elif operation == "abort":
-        result = Client.killTask(jedi_task_id, False)
     elif operation in ("pause", "resume"):
         action = Client.pauseTask if operation == "pause" else Client.resumeTask
         result = action(jedi_task_id, False)
@@ -614,8 +606,6 @@ def _task_state_verified(operation, observed_status):
         return observed_status not in ("paused", "throttled", "staging")
     if operation == "finish":
         return observed_status in ("finishing", "passed", "finished", "done")
-    if operation == "abort":
-        return observed_status in ("aborting", "aborted")
     if operation == "retry_failures":
         return observed_status not in RETRY_TERMINAL_STATUSES
     return False
@@ -780,7 +770,7 @@ def main():
     ap.add_argument(
         "--operation",
         choices=["increase_attempts", "retry_failures", "pause", "resume",
-                 "finish", "abort", "reassign", "reassign_settle"],
+                 "finish", "reassign", "reassign_settle"],
     )
     ap.add_argument("--site", default="", help="reassign: the target PanDA queue")
     ap.add_argument("--mode", default="soft", choices=["soft", "nokill", "kill"],
