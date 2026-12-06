@@ -152,6 +152,12 @@ Other subscribers and the complete action log are unchanged.
   system; a live-policy override still publishes one.
 - Shadow node-guard suggestions and expiries into half open stay quiet;
   actual exclusions remain visible.
+- Storage-door verdicts, Jev searches and new What's new items
+  (`OFF_CHANNEL` in `live_notices.py`) stay off the channel, failures
+  included, whoever requested them: the live watch scored them as noise there
+  (Torre Wenaus's approval on Poke, 2026-12-06). The action log, the alarms
+  and the room's live screen keep them; the task failure guard's pause and
+  resume posts stay on the channel.
 - Assessments, production arrivals, job closeouts, operator actions and
   substantive findings remain eligible for publication.
 - Any other automated failure is published on first observation or when its cause

@@ -183,8 +183,8 @@ ACTION_DEFAULTS = {
         'sublevel': 'normal', 'live': True,
         'description': "Add an item to What's new, the list of developments "
                        "users, operators and developers should know about; "
-                       "posted to epicprod-live and shown on the live "
-                       "screen at INFO.",
+                       "shown on the room's live screen at INFO, kept off "
+                       "the epicprod-live channel.",
     },
     'whats_new_archive': {
         'sublevel': 'normal', 'live': False,

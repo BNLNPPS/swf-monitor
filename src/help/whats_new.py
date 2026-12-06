@@ -194,8 +194,9 @@ def item_create(fields, *, changed_by, origin=None):
     tool make (an LLM session adds an item as part of the task that ships
     the change, WHATS_NEW.md). Items made before 2026-11-12 from approved
     AI proposals carry the proposal's origin. Logs one origin-stamped
-    ``whats_new_create`` event, which epicprod-live posts and the live
-    screen shows at INFO (Torre Wenaus, 2026-10-30). Returns (entry, action
+    ``whats_new_create`` event, which the room's live screen shows at INFO
+    (Torre Wenaus, 2026-10-30); the epicprod-live channel does not post it
+    (live_notices.OFF_CHANNEL). Returns (entry, action
     log id)."""
     from monitor_app.alarms_data import _origin_attrs
     from monitor_app.epicprod_logging import log_epicprod_action
