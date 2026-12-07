@@ -2370,7 +2370,9 @@ class EpicProdOpsAgent(BaseAgent):
             summary=(f"entries={entries} catalogued={summary.get('catalogued', 0)} "
                      f"missing={summary.get('missing_at_stash', 0)} "
                      f"moved={summary.get('moved', 0)} "
-                     f"deferred={len(summary.get('deferred') or [])} "
+                     # The drain lists at most 50 names per key; its
+                     # count is the deferred_count beside the list.
+                     f"deferred={summary.get('deferred_count', len(summary.get('deferred') or []))} "
                      f"jlab={summary.get('jlab_reachable')}"),
             moved=summary.get('moved', 0), home=summary.get('home') or [])
 
