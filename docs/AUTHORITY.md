@@ -149,6 +149,23 @@ the `/swf-monitor/` prefix.
 it is the moment the person last signed in — the only sign-in time this side
 can know, since a proxied request never opens a session here.
 
+A person's name is written through a third endpoint, onto the account's
+`first_name` and `last_name`, creating the account if it does not exist yet:
+
+```
+POST /api/user-name/
+     {"username": "...", "first_name": "...", "last_name": "..."}
+  → {"username": "...", "first_name": "...", "last_name": "...", "changed": true}
+```
+
+Both parts are required. swf-remote takes the name from the GitHub profile at
+sign-in and asks the person for it when the profile has none (Torre Wenaus,
+2026-12-07: "if it doesn't come in via gh, we should make them enter it."); it
+posts the name when it is entered and at each sign-in. The endpoint admits the
+same callers as the membership endpoint. A convener's review records the name
+beside the login (swf-epicprod PCS_DATASET_REQUEST_WORKFLOW.md, The request
+list), and the User admin page lists it.
+
 ### A check that reached no answer
 
 A sign-in whose membership check could not complete — no stored GitHub token,
@@ -221,7 +238,7 @@ the joining procedure. What the person reads is what drove the naming of the
 levels, so the page is descriptive rather than punitive.
 
 **User admin**, under the System menu, visible to staff and to accounts
-holding the operations role. It lists accounts with their GitHub login,
+holding the operations role. It lists accounts with their name, GitHub login,
 origin, `eic`, `rights`, the PAC and Ops roles, and last sign-in, and it is
 where `rights` and the roles are set. `eic` is display-only there: it
 is observed from GitHub, and a hand edit would be overwritten at the next
@@ -260,8 +277,9 @@ forwards as `X-Remote-User` — is authenticated by then. On `POST`, `PATCH`,
 `PUT` or `DELETE` that person must `may_act`; otherwise the request is
 refused with the joining procedure, as JSON on the API paths and as a page
 elsewhere. `GET`, `HEAD` and `OPTIONS` pass on sign-in alone. Signing in and
-out, changing a password, and the two authority endpoints — which admit only
-the swf-remote service identity or an administrator — are exempt.
+out, changing a password, the two authority endpoints and the name endpoint —
+which admit only the swf-remote service identity or an administrator — are
+exempt.
 
 A request carrying **no person** — machinery on a service token, or nothing
 — is left to the view's own authentication, exactly as before. The gate adds

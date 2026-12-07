@@ -66,6 +66,8 @@ def _rows():
     User = get_user_model()
     records = all_authority()
     logins = dict(User.objects.values_list('username', 'last_login'))
+    names = {u: f'{first} {last}'.strip() for u, first, last
+             in User.objects.values_list('username', 'first_name', 'last_name')}
     staff = set(User.objects.filter(is_staff=True)
                 .values_list('username', flat=True))
     rows = []
@@ -73,6 +75,7 @@ def _rows():
         record = records.get(username) or get_authority(username)
         rows.append({
             'username': username,
+            'name': names.get(username, ''),
             'github': record['github'],
             'origin': _origin(record),
             'eic': record['eic'],

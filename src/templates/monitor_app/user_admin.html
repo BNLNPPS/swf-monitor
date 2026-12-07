@@ -47,6 +47,7 @@
     <thead>
       <tr>
         <th>Account</th>
+        <th title="The person's name: from their GitHub profile, or entered at sign-in when GitHub has none">Name</th>
         <th>GitHub login</th>
         <th>Origin</th>
         <th>eic</th>
@@ -63,6 +64,7 @@
       {% for row in rows %}
       <tr data-username="{{ row.username }}">
         <td>{{ row.username }}{% if row.is_staff %} <span class="text-muted">(staff)</span>{% endif %}</td>
+        <td>{% if row.name %}{{ row.name }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
         <td>{% if row.github %}{{ row.github }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
         <td>{{ row.origin|default:"&mdash;" }}</td>
         <td>
