@@ -185,12 +185,31 @@ def load_state():
     store, no table."""
     try:
         with open(STATE_PATH) as handle:
-            return json.load(handle) or {}
+            state = json.load(handle) or {}
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
         _log(f'WARNING: the drain state at {STATE_PATH} is unreadable: {e}')
         return {}
+    # Before the drain settled an absent file as missing at first sight it
+    # recorded the registrar's 'undelivered' answer as a failure and tried
+    # it to the ceiling (3,631 entries, 2026-09-19 to 10-08). Those entries
+    # are missing, not given up.
+    for entry_state in state.values():
+        if (entry_state.get('outcome') == 'failed'
+                and (entry_state.get('reason') or '').startswith('registration undelivered')):
+            entry_state['outcome'] = 'missing'
+            entry_state.setdefault('missing_at', entry_state.get('last_attempt', ''))
+    return state
+
+
+def given_up(state):
+    """The entries the drain no longer tries: failed at every one of its
+    attempts and not home. Only a person brings one home (``--entry``);
+    the alarm stash_given_up fires while any is listed here."""
+    return [name for name, entry_state in state.items()
+            if entry_state.get('outcome') == 'failed'
+            and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS]
 
 
 def save_state(state):
@@ -225,7 +244,8 @@ def register_in_place(entry, events, jlab, proxy, rse):
     """One stashed file registered by logical name at the RSE it lies on,
     the registrar's way, and verified AVAILABLE. Returns ('home', ''),
     ('missing', reason) when the storage answers that the file is not
-    there, or ('failed', reason)."""
+    there, ('deferred', reason) when the storage or the catalog gave no
+    answer either way, or ('failed', reason)."""
     owes = entry['owes']
     # The registrar's completion reads the replica back and answers
     # 'registered' only when it reads AVAILABLE at the RSE.
@@ -234,6 +254,12 @@ def register_in_place(entry, events, jlab, proxy, rse):
         # Settled at first sight: a file the storage says is absent does
         # not arrive later, and retrying it only repeats the report.
         return 'missing', reason
+    if outcome == 'deferred':
+        # No answer is not a failure of the file: it is tried again at the
+        # next interval without using up one of its attempts. On 2026-12-05
+        # BNL-XRD's checksum queries failed for a day and used up all eight
+        # attempts of 2,979 outputs that were safe at the door.
+        return 'deferred', reason
     if outcome != 'registered':
         return 'failed', f'registration {outcome}: {reason}'
     if owes.startswith('/TEST/'):
@@ -303,7 +329,8 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
             outcome, reason = 'failed', f'{type(e).__name__}: {e}'
         with lock:
             entry_state = state.setdefault(name, {})
-            entry_state['attempts'] = int(entry_state.get('attempts') or 0) + 1
+            if outcome != 'deferred':
+                entry_state['attempts'] = int(entry_state.get('attempts') or 0) + 1
             entry_state['last_attempt'] = now
             entry_state['outcome'] = outcome
             entry_state['reason'] = reason
@@ -312,6 +339,11 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
                 entry_state['home_at'] = now
                 summary['moved'] += 1
                 summary['home'].append(entry['owes'])
+            elif outcome == 'deferred':
+                summary['deferred'].append({'stashed_as': name, 'owes': entry['owes'],
+                                            'reason': reason})
+                summary['unanswered'] += 1
+                summary.setdefault('unanswered_reason', reason)
             else:
                 summary['failed'].append(f'{name}: {reason}')
                 if outcome == 'missing':
@@ -363,7 +395,8 @@ def main():
     since = datetime.now(dt_timezone.utc) - timedelta(hours=args.hours)
     summary = {'entries': 0, 'catalogued': 0, 'missing_at_stash': 0,
                'jlab_reachable': None, 'rse': args.rse, 'moved': 0, 'home': [],
-               'deferred': [], 'failed': [], 'dry_run': bool(args.dry_run)}
+               'deferred': [], 'failed': [], 'unanswered': 0,
+               'dry_run': bool(args.dry_run)}
     state = load_state()
 
     entries = list(stashed_entries(since, limit=args.limit))
@@ -424,6 +457,7 @@ def main():
     for key in ('home', 'failed', 'deferred'):
         summary[f'{key}_count'] = len(summary[key])
         summary[key] = summary[key][:50]
+    summary['given_up'] = len(given_up(state))
     print(json.dumps(summary))
     return 0
 
@@ -464,6 +498,15 @@ def store_state(summary, entries, state):
         'home': summary.get('home', []),
         'deferred': len(summary.get('deferred', [])),
         'failed': summary.get('failed', []),
+        # From the whole record, not the report window: an entry given up
+        # stays listed after its job leaves the window, until it is home.
+        'max_attempts': MAX_ATTEMPTS,
+        'given_up': [{'stashed_as': name,
+                      'owes': state[name].get('owes', ''),
+                      'attempts': int(state[name].get('attempts') or 0),
+                      'last_attempt': state[name].get('last_attempt', ''),
+                      'reason': (state[name].get('reason') or '')[:300]}
+                     for name in given_up(state)],
     }
     try:
         get_product('stash_state', lambda: payload,

@@ -55,7 +55,9 @@ action with the old and new values; the System page's editor replaces
 the whole document instead. `scripts/node-guard-set.py QUEUE HOST
 {clear,pin,unpin,open}` records a person's decision on a node of the node
 guard's record, as the Node guard page's form does (`--by`, `--note`,
-`--dry-run`).
+`--dry-run`). `scripts/alarm-add.py NAME` writes a new alarm's
+configuration row with email off (`--title`, `--description`,
+`--severity`, `--by`, `--reason`, `--dry-run`; docs/alarms.md).
 
 ## Running one by hand
 

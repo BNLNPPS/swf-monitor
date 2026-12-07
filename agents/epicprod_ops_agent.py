@@ -2358,6 +2358,12 @@ class EpicProdOpsAgent(BaseAgent):
                              level=logging.ERROR)
             return
         self.logger.info(f"PRODOPS stash_drain done: {summary_line}")
+        # A probe the storage or the catalog did not answer uses up no
+        # attempt, so the pass says so here instead.
+        unanswered = int(summary.get('unanswered') or 0)
+        if unanswered:
+            failed = failed + [f"{unanswered} unanswered, tried again next pass: "
+                               f"{summary.get('unanswered_reason', '')}"]
         self._log_action(
             'stash_drain', t0,
             outcome='ok' if not failed else 'partial',
@@ -2373,6 +2379,7 @@ class EpicProdOpsAgent(BaseAgent):
                      # The drain lists at most 50 names per key; its
                      # count is the deferred_count beside the list.
                      f"deferred={summary.get('deferred_count', len(summary.get('deferred') or []))} "
+                     f"given_up={summary.get('given_up', 0)} "
                      f"jlab={summary.get('jlab_reachable')}"),
             moved=summary.get('moved', 0), home=summary.get('home') or [])
 
