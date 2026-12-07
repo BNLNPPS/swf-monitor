@@ -63,7 +63,7 @@ model, `UserPreference`, and `X-Remote-User`.
 |---|---|---|
 | `pac` | unset, true | a person, in the User admin page, and nothing else |
 | `ops` | unset, true | a person, in the User admin page, and nothing else |
-| `convener` | unset, a list of PWG names | a person, in the User admin page, and nothing else |
+| `convener` | unset, true | a person, in the User admin page, and nothing else |
 
 Roles are flags beside the access level, held together or apart. A
 physics analysis coordinator (PAC) may set request priorities and a request's
@@ -107,13 +107,14 @@ person with `PLAN_APPROVAL_REFUSAL` when the selection holds one
 endpoints' check (`pcs.api_views._priority_refusal`), so machinery on a
 token, such as the derived-target script, is unaffected.
 
-A convener of a physics working group (the `convener` list, granted by hand,
-the names those of `pcs/working_groups.py`) may record a review of a request
-that names one of the groups convened, on the request list (swf-epicprod
-PCS_DATASET_REQUEST_WORKFLOW.md, The request list). The review is
+A physics working group convener (the `convener` role, granted by hand) may
+record a review of any working group's request on the request list
+(swf-epicprod PCS_DATASET_REQUEST_WORKFLOW.md, The request list). The role is
+one status for every convener, whatever their group (Torre Wenaus,
+2026-12-07: "one 'ok to approve' status not many."). The review is
 informational: it gates nothing and notifies no one (Torre Wenaus,
-2026-12-01). `set_convener` and `convenes` live beside the other setters,
-and `POST /api/user-rights/` takes `"convener": [...]`.
+2026-12-01). `set_convener` and `is_convener` live beside the other setters
+and readers, and `POST /api/user-rights/` takes `"convener": true|false`.
 
 `monitor_app/authority.py` is the whole namespace: `get_authority`,
 `all_authority`, `may_act`, `is_ops`, and the two setters `set_eic` and
@@ -239,8 +240,8 @@ levels, so the page is descriptive rather than punitive.
 
 **User admin**, under the System menu, visible to staff and to accounts
 holding the operations role. It lists accounts with their name, GitHub login,
-origin, `eic`, `rights`, the PAC and Ops roles, and last sign-in, and it is
-where `rights` and the roles are set. `eic` is display-only there: it
+origin, `eic`, `rights`, the PAC, Ops and Convener roles, and last sign-in,
+and it is where `rights` and the roles are set. `eic` is display-only there: it
 is observed from GitHub, and a hand edit would be overwritten at the next
 sign-in.
 

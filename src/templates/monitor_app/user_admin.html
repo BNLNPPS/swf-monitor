@@ -56,7 +56,7 @@
         <th>Rights</th>
         <th title="Physics analysis coordinator: may set request priorities">PAC</th>
         <th title="Operations: administers accounts, sets priorities, acts on the production system">Ops</th>
-        <th title="The physics working groups the account convenes: may record a review of their requests">Convener</th>
+        <th title="PWG convener: may approve or return any working group's production request">Convener</th>
         <th></th>
       </tr>
     </thead>
@@ -96,20 +96,7 @@
         </td>
         <td><input type="checkbox" class="form-check-input js-pac"{% if row.pac %} checked{% endif %} title="Physics analysis coordinator"></td>
         <td><input type="checkbox" class="form-check-input js-ops"{% if row.ops %} checked{% endif %} title="Operations"></td>
-        <td>
-          <div class="dropdown">
-            <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle js-convener-summary"
-                    data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false">{% if row.convener %}{{ row.convener|join:"; " }}{% else %}none{% endif %}</button>
-            <div class="dropdown-menu p-2" style="min-width: 24rem;">
-              {% for pwg in pwg_options %}
-              <label class="form-check d-block mb-1">
-                <input type="checkbox" class="form-check-input js-convener" value="{{ pwg }}"{% if pwg in row.convener %} checked{% endif %}>
-                <span class="form-check-label">{{ pwg }}</span>
-              </label>
-              {% endfor %}
-            </div>
-          </div>
-        </td>
+        <td><input type="checkbox" class="form-check-input js-convener"{% if row.convener %} checked{% endif %} title="PWG convener"></td>
         {# Outline until the row is changed, then filled: Save per line, quiet. #}
         {# Row-size type in a visible colour, never smaller or greyer. #}
         <td><button type="button" class="btn btn-sm btn-outline-primary js-save">Save</button></td>
@@ -149,20 +136,13 @@
     var saved = select.value;
     var savedPac = pac.checked;
     var savedOps = ops.checked;
-    var convenerBoxes = Array.prototype.slice.call(row.querySelectorAll('.js-convener'));
-    var convenerSummary = row.querySelector('.js-convener-summary');
-    function convener() {
-      return convenerBoxes.filter(function (b) { return b.checked; })
-                          .map(function (b) { return b.value; });
-    }
-    var savedConvener = convener().join('|');
+    var convener = row.querySelector('.js-convener');
+    var savedConvener = convener.checked;
     function dirty() {
       return select.value !== saved || pac.checked !== savedPac || ops.checked !== savedOps
-          || convener().join('|') !== savedConvener;
+          || convener.checked !== savedConvener;
     }
-    convenerBoxes.forEach(function (b) {
-      b.addEventListener('change', function () { setDirty(button, dirty()); });
-    });
+    convener.addEventListener('change', function () { setDirty(button, dirty()); });
     select.addEventListener('change', function () { setDirty(button, dirty()); });
     pac.addEventListener('change', function () { setDirty(button, dirty()); });
     ops.addEventListener('change', function () { setDirty(button, dirty()); });
@@ -176,7 +156,7 @@
         headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf},
         body: JSON.stringify({username: username, rights: value || null,
                               pac: pac.checked, ops: ops.checked,
-                              convener: convener()})
+                              convener: convener.checked})
       }).then(function (response) {
         return response.json().then(function (data) {
           return {ok: response.ok, data: data};
@@ -194,16 +174,14 @@
         pac.checked = savedPac;
         savedOps = !!result.data.authority.ops;
         ops.checked = savedOps;
-        var held = result.data.authority.convener || [];
-        convenerBoxes.forEach(function (b) { b.checked = held.indexOf(b.value) >= 0; });
-        savedConvener = convener().join('|');
-        convenerSummary.textContent = held.length ? held.join('; ') : 'none';
+        savedConvener = !!result.data.authority.convener;
+        convener.checked = savedConvener;
         setDirty(button, false);
         var rights = result.data.authority.rights;
         say(username + ': rights ' + (rights || 'unset') + ', may act ' +
             (result.data.may_act ? 'yes' : 'no') + ', PAC ' +
             (savedPac ? 'yes' : 'no') + ', Ops ' + (savedOps ? 'yes' : 'no') +
-            ', Convener ' + (held.length ? held.join('; ') : 'none'), true);
+            ', Convener ' + (savedConvener ? 'yes' : 'no'), true);
       }).catch(function (error) {
         button.disabled = false;
         say(username + ': ' + error, false);
