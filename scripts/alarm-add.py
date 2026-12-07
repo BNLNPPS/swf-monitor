@@ -33,7 +33,7 @@ import django  # noqa: E402
 django.setup()
 
 from monitor_app.epicprod_logging import log_epicprod_action  # noqa: E402
-from monitor_app.models import Entry  # noqa: E402
+from monitor_app.models import Entry, EntryContext  # noqa: E402
 
 log = logging.getLogger('alarm-add')
 SEVERITIES = ('info', 'warning', 'alarm', 'ping')
@@ -70,7 +70,8 @@ def main():
     if args.dry_run:
         print(json.dumps({'ok': True, 'entry_id': entry_id, 'would_create': data}))
         return 0
-    Entry.objects.create(kind='alarm', context='swf-alarms', title=args.title,
+    Entry.objects.create(kind='alarm', context=EntryContext.objects.get(name='swf-alarms'),
+                         title=args.title,
                          content=args.description, data=data)
     log_epicprod_action('alarm-add', 'alarm_add', outcome='ok', sublevel='low',
                         live_default=False, message=f'{entry_id} added, email off',
