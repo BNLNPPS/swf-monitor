@@ -83,7 +83,8 @@
            validate: values => '' or an error to show})      -> values | null
     */
     window.swfDialog = (function() {
-        var el = null, modal = null, queue = Promise.resolve();
+        // active: the open dialog's submit and cancel, null once answered.
+        var el = null, modal = null, active = null, queue = Promise.resolve();
         function build() {
             el = document.createElement('div');
             el.className = 'modal fade swf-dialog';
@@ -105,6 +106,15 @@
                 '</div></form></div></div>';
             document.body.appendChild(el);
             modal = new bootstrap.Modal(el, {backdrop: 'static', keyboard: true});
+            // The form never submits itself: a second click or Enter on an
+            // answered dialog, still closing, does nothing.
+            el.querySelector('form').addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (active) active.submit();
+            });
+            el.querySelector('.swf-dialog-cancel').addEventListener('click', function() {
+                if (active) active.cancel();
+            });
         }
         // Shows one dialog, settles its caller's promise through resolve,
         // and returns a promise that settles once the dialog has closed.
@@ -112,7 +122,6 @@
             if (!el) build();
             return new Promise(function(closed) {
                 var settled = false;
-                var form = el.querySelector('form');
                 var title = el.querySelector('.modal-title');
                 var header = el.querySelector('.modal-header');
                 var message = el.querySelector('.swf-dialog-message');
@@ -165,13 +174,15 @@
                     inputs.forEach(function(x) { v[x.spec.name] = x.input.value.trim(); });
                     return v;
                 }
+                var opened = false;
                 function finish(result) {
                     if (settled) return;
                     settled = true;
-                    form.onsubmit = null;
-                    cancel.onclick = null;
+                    active = null;
                     resolve(result);
-                    modal.hide();
+                    // Bootstrap ignores hide() while the dialog is still
+                    // opening; an answer given then closes it once open.
+                    if (opened) modal.hide();
                 }
                 // Closed any way (Escape included): an unanswered dialog
                 // answers with its cancel value, and the next may open.
@@ -180,8 +191,7 @@
                     finish(opts.cancelValue);
                     closed();
                 }
-                form.onsubmit = function(e) {
-                    e.preventDefault();
+                function submit() {
                     var v = values();
                     var missing = inputs.filter(function(x) {
                         return x.spec.required && !v[x.spec.name];
@@ -195,11 +205,14 @@
                         return;
                     }
                     finish(opts.result(v));
-                };
-                cancel.onclick = function() { finish(opts.cancelValue); };
+                }
+                active = {submit: submit,
+                          cancel: function() { finish(opts.cancelValue); }};
                 el.addEventListener('hidden.bs.modal', onHidden);
-                el.addEventListener('shown.bs.modal', function focusFirst() {
-                    el.removeEventListener('shown.bs.modal', focusFirst);
+                el.addEventListener('shown.bs.modal', function onShown() {
+                    el.removeEventListener('shown.bs.modal', onShown);
+                    opened = true;
+                    if (settled) { modal.hide(); return; }
                     (inputs.length ? inputs[0].input : ok).focus();
                 });
                 modal.show();
