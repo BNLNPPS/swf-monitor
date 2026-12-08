@@ -58,6 +58,9 @@ guard's record, as the Node guard page's form does (`--by`, `--note`,
 `--dry-run`). `scripts/alarm-add.py NAME` writes a new alarm's
 configuration row with email off (`--title`, `--description`,
 `--severity`, `--by`, `--reason`, `--dry-run`; docs/alarms.md).
+`scripts/narrative-create.py` creates a new epicprod narrative in
+corun-ai from a Markdown file (`--name`, `--title`, `--file`, `--by`,
+`--like`, `--dry-run`; swf-epicprod docs/EPICPROD_NARRATIVES.md).
 
 ## Running one by hand
 
