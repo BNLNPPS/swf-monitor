@@ -683,10 +683,21 @@ ACTION_DEFAULTS = {
         'description': "Comment posted on a campaign narrative — the "
                        "non-intrusive contribution path beside editing.",
     },
+    'narrative_created': {
+        'sublevel': 'normal', 'live': False,
+        'description': "First version of a new narrative created in corun-ai "
+                       "(scripts/narrative-create.py).",
+    },
     # web entity lifecycle and operator actions
     'campaign_set_current': {
         'sublevel': 'normal', 'live': True,
         'description': "Operator designation of the current campaign.",
+    },
+    'campaign_renamed': {
+        'sublevel': 'high', 'live': False,
+        'description': "A campaign holding no work renamed, its open plan "
+                       "proposals carried to the new name "
+                       "(swf-epicprod scripts/campaign-rename.py).",
     },
     'evgen_mark_obsolete': {
         'sublevel': 'normal', 'live': True,
