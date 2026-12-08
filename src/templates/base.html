@@ -968,6 +968,8 @@
         <div class="dropdown" id="nav-help">
             <button class="dropbtn">Help</button>
             <div class="dropdown-content">
+                <a href="{% static 'guides/signing-in-to-epic-devcloud.pdf' %}" target="_blank" rel="noopener"
+                   title="Signing in to epic-devcloud with your EIC GitHub membership: Sakib Rahman's slides (PDF)">How to sign up (slides)</a>
                 <a href="{% url 'help:whats_new' %}{% if user_view %}?user_view=1{% endif %}"
                    title="Developments users, operators and developers should know about, newest first">What's new</a>
                 <a href="https://epic-wfms-docs.readthedocs.io/en/latest/" target="_blank" rel="noopener"
