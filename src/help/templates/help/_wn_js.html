@@ -26,10 +26,10 @@
       });
       return out;
     },
-    showError: function (el, err) {
+    showError: async function (el, err) {
       const box = el.querySelector('.wn-error');
       if (box) box.textContent = err.message || String(err);
-      else alert(err.message || String(err));
+      else await swfDialog.alert(err.message || String(err));
     },
   };
   // Tags in use, clicked, join the tag field of their form.
@@ -58,7 +58,7 @@
       box.querySelectorAll('button').forEach(function (x) {
         x.classList.toggle('wn-mine', parseInt(x.dataset.value, 10) === j.my_vote);
       });
-    } catch (err) { alert('Vote not recorded: ' + err.message); }
+    } catch (err) { await swfDialog.alert('Vote not recorded: ' + err.message); }
   });
 })();
 </script>

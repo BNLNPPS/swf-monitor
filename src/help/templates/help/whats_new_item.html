@@ -102,16 +102,16 @@
   });
   document.getElementById('wn-archive').addEventListener('click', async function () {
     const archived = {{ item.archived|yesno:'false,true' }};
-    if (!confirm(archived ? 'Archive this item? It leaves the What\'s new list; its page and history remain.'
-                          : 'Return this item to the What\'s new list?')) return;
+    if (!(await swfDialog.confirm(archived ? 'Archive this item? It leaves the What\'s new list; its page and history remain.'
+                          : 'Return this item to the What\'s new list?'))) return;
     try { await wn.post(SLUG + '/archive/', { archived: archived }); window.location.reload(); }
-    catch (err) { alert(err.message); }
+    catch (err) { await swfDialog.alert(err.message); }
   });
   document.querySelectorAll('.wn-restore').forEach(function (b) {
     b.addEventListener('click', async function () {
-      if (!confirm('Restore version ' + b.dataset.version + '? The current state is kept as a version.')) return;
+      if (!(await swfDialog.confirm('Restore version ' + b.dataset.version + '? The current state is kept as a version.'))) return;
       try { await wn.post(SLUG + '/restore/', { version: parseInt(b.dataset.version, 10) }); window.location.reload(); }
-      catch (err) { alert(err.message); }
+      catch (err) { await swfDialog.alert(err.message); }
     });
   });
   const cbox = document.getElementById('wn-comment-box');

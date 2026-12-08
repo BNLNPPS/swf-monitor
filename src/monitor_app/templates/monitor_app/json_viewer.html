@@ -123,9 +123,9 @@
                 btn.classList.remove('btn-success');
                 btn.classList.add('btn-info');
             }, 2000);
-        }, function(err) {
+        }, async function(err) {
             console.error('Could not copy text: ', err);
-            alert('Failed to copy JSON to clipboard');
+            await swfDialog.alert('Failed to copy JSON to clipboard');
         });
     }
 </script>

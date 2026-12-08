@@ -33,6 +33,8 @@ fi
 
 python src/manage.py check 2>&1 | tail -1
 python scripts/check-dashboard-drawing.py
+# No browser pop-ups in any page, here or in swf-epicprod's PCS templates.
+python scripts/check_page_scripts.py
 
 FAIL=0
 for f in $HTML_CHANGED; do

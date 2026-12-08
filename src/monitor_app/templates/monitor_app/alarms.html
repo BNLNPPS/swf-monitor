@@ -430,12 +430,12 @@
                   credentials: 'same-origin',
                   body: JSON.stringify({ids: [id], decision: decision, amendments: amendments, filter: 'alarms#pings'}),
                 }).then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
-                  .then(function(o) {
-                    if (!o.ok) { btn.disabled = false; alert('Could not decide: ' + (o.j.detail || o.j.error || 'unknown error')); return; }
-                    if (o.j.stale && o.j.stale.length) { alert('The proposal was stale: the ping store changed since it was made; it was withdrawn.'); }
+                  .then(async function(o) {
+                    if (!o.ok) { btn.disabled = false; await swfDialog.alert('Could not decide: ' + (o.j.detail || o.j.error || 'unknown error')); return; }
+                    if (o.j.stale && o.j.stale.length) { await swfDialog.alert('The proposal was stale: the ping store changed since it was made; it was withdrawn.'); }
                     window.location.reload();
                   })
-                  .catch(function(e) { btn.disabled = false; alert('Could not decide: ' + e); });
+                  .catch(async function(e) { btn.disabled = false; await swfDialog.alert('Could not decide: ' + e); });
               });
             });
             document.querySelectorAll('.ping-fulfil').forEach(function(btn) {
@@ -443,11 +443,11 @@
                 btn.disabled = true;
                 fetch(btn.getAttribute('data-url'), {method: 'POST', headers: postHeaders(false), credentials: 'same-origin'})
                   .then(function(r) { return r.json().then(function(j) { return {ok: r.ok, j: j}; }); })
-                  .then(function(o) {
-                    if (!o.ok) { btn.disabled = false; alert('Could not mark fulfilled: ' + (o.j.error || 'unknown error')); return; }
+                  .then(async function(o) {
+                    if (!o.ok) { btn.disabled = false; await swfDialog.alert('Could not mark fulfilled: ' + (o.j.error || 'unknown error')); return; }
                     window.location.reload();
                   })
-                  .catch(function(e) { btn.disabled = false; alert('Could not mark fulfilled: ' + e); });
+                  .catch(async function(e) { btn.disabled = false; await swfDialog.alert('Could not mark fulfilled: ' + e); });
               });
             });
           })();

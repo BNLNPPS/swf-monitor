@@ -133,7 +133,7 @@
       window.location.reload();
     } catch (err) {
       saveBtn.disabled = false;
-      alert('Save failed: ' + err.message);
+      await swfDialog.alert('Save failed: ' + err.message);
     }
   });
 
@@ -177,7 +177,7 @@
       window.location.reload();
     } catch (err) {
       commentBtn.disabled = false;
-      alert('Comment failed: ' + err.message);
+      await swfDialog.alert('Comment failed: ' + err.message);
     }
   });
 })();

@@ -453,7 +453,7 @@
     const form = document.getElementById('pcs-adopt-form');
     const url = "{{ request.META.SCRIPT_NAME }}/pcs/api/prod-tasks/{{ pcs_task.composed_name|urlencode }}/adopt/";
     btn.addEventListener('click', async () => {
-        if (!confirm("Move {{ pcs_task.composed_name|escapejs }} into PCS? PanDA task {{ pcs_adopt.jedi_task_id }} becomes its recorded submission and {{ pcs_adopt.config|escapejs }} is bound. Nothing is submitted.")) return;
+        if (!(await swfDialog.confirm("Move {{ pcs_task.composed_name|escapejs }} into PCS? PanDA task {{ pcs_adopt.jedi_task_id }} becomes its recorded submission and {{ pcs_adopt.config|escapejs }} is bound. Nothing is submitted."))) return;
         btn.disabled = true;
         status.textContent = 'Moving...';
         let resp, data = null;
@@ -561,9 +561,9 @@
         // No task is paused without a recorded reason (Torre, 2026-10-28).
         let reason = '';
         if (operation === 'pause') {
-            reason = window.prompt('Pause this task?\n\nReason (recorded with the task and shown on the production dashboard):');
+            reason = (await swfDialog.prompt('Pause this task?\n\nReason (recorded with the task and shown on the production dashboard):'));
             if (reason === null) return;
-            if (!reason.trim()) { window.alert('A pause needs a reason.'); return; }
+            if (!reason.trim()) { await swfDialog.alert('A pause needs a reason.'); return; }
         }
         disableControls();
         showStatus(`${operation === 'pause' ? 'Pause' : 'Resume'} requested · waiting for PanDA…`, 'primary');

@@ -220,7 +220,7 @@
             const b = e.target.closest('[data-token-action]');
             if (!b) return;
             const action = b.dataset.tokenAction;
-            if (confirmText[action] && !confirm(confirmText[action])) return;
+            if (confirmText[action] && !(await swfDialog.confirm(confirmText[action]))) return;
             errRow.hidden = true;
             b.disabled = true;
             try {
