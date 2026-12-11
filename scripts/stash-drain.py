@@ -31,10 +31,17 @@ Django-bootstrap standalone script — also usable by hand::
     cd /data/wenauseic/github/swf-monitor/src
     ../../swf-testbed/.venv/bin/python ../scripts/stash-drain.py \
         [--hours 168] [--limit N] [--entry /TEST/stash-probe/x.txt] [--dry-run]
+        [--supersede <owed name> <delivered name>]
 
 ``--entry`` names a logical file already at its deterministic path on the
 stash RSE and registers it as a stash entry would be: the hand test of
 the path, and the way to register a stashed file no report names.
+
+``--supersede`` settles an entry whose row a later attempt delivered under
+another logical name, typically a ``.tryN`` rerun, when the owed name can
+no longer be registered (a catalog row of another size holds it). The
+delivered name must read AVAILABLE in the JLab catalog; the entry is then
+marked superseded, is never tried again, and leaves the given-up list.
 
 The last stdout line is a JSON summary; progress goes to stderr.
 Exit codes: 0 ok · 5 no usable credential.
@@ -226,7 +233,7 @@ def due(entry_state, by_hand=False):
     """Whether this entry is due an attempt now: never after it is home,
     once an hour otherwise, and a bounded number of times unless an
     operator names it by hand."""
-    if entry_state.get('outcome') in ('home', 'missing'):
+    if entry_state.get('outcome') in ('home', 'missing', 'superseded'):
         return False
     if not by_hand and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS:
         return False
@@ -238,6 +245,41 @@ def due(entry_state, by_hand=False):
     except ValueError:
         return True
     return (datetime.now(dt_timezone.utc) - when).total_seconds() >= RETRY_INTERVAL_S
+
+
+def supersede(state, owed, delivered, jlab):
+    """Settle the entry owing ``owed`` as delivered under ``delivered``.
+
+    Returns '' when the entry is marked superseded, or the reason it was
+    not. The delivered name must hold an AVAILABLE replica in the JLab
+    catalog, so the mark cannot hide an output that was never delivered.
+    """
+    owed = '/' + owed.lstrip('/')
+    delivered = '/' + delivered.lstrip('/')
+    name = next((n for n, s in state.items()
+                 if n == owed or s.get('owes') == owed), None)
+    if name is None:
+        return f'no drain entry owes {owed}'
+    if state[name].get('outcome') in ('home', 'superseded'):
+        return f"{owed} is already {state[name]['outcome']}"
+    try:
+        replicas = list(jlab.list_replicas(
+            [{'scope': JLAB_SCOPE, 'name': delivered}], all_states=True))
+    except Exception as e:                                    # noqa: BLE001
+        return f'the JLab catalog did not answer for {delivered}: {e}'
+    available = sorted(rse for r in replicas
+                       for rse, st in (r.get('states') or {}).items() if st == 'AVAILABLE')
+    if not available:
+        return f'{delivered} has no AVAILABLE replica in the JLab catalog'
+    now = datetime.now(dt_timezone.utc).isoformat()
+    state[name].update({
+        'outcome': 'superseded',
+        'superseded_at': now,
+        'delivered_as': delivered,
+        'reason': f"superseded: the row was delivered as {delivered} "
+                  f"(AVAILABLE at {', '.join(available)})",
+    })
+    return ''
 
 
 def register_in_place(entry, events, jlab, proxy, rse):
@@ -390,6 +432,10 @@ def main():
                              'on the stash RSE, registered as a stash entry')
     parser.add_argument('--dry-run', action='store_true',
                         help='read and probe; register nothing')
+    parser.add_argument('--supersede', nargs=2, action='append', default=[],
+                        metavar=('OWED', 'DELIVERED_AS'),
+                        help='settle the entry owing OWED as delivered under '
+                             'DELIVERED_AS, which must read AVAILABLE in JLab')
     args = parser.parse_args()
 
     since = datetime.now(dt_timezone.utc) - timedelta(hours=args.hours)
@@ -423,6 +469,22 @@ def main():
             store_state(summary, entries, state)
         print(json.dumps(summary))
         return 5
+
+    # Entries settled by hand as delivered under another name, before the
+    # pass, so the record the pass stores no longer lists them as given up.
+    if args.supersede:
+        summary['superseded'] = []
+        jlab = evgen.rucio_client(proxy)
+        for owed, delivered in args.supersede:
+            refused = supersede(state, owed, delivered, jlab)
+            if refused:
+                summary['failed'].append(f'supersede {owed}: {refused}')
+                _log(f'not superseded: {refused}')
+            else:
+                summary['superseded'].append(owed)
+                _log(f'superseded: {owed} delivered as {delivered}')
+        if not args.dry_run:
+            save_state(state)
 
     if not entries:
         # An empty stash is the good state and still worth recording: the
