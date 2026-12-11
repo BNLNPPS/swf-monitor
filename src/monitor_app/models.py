@@ -1,9 +1,49 @@
+import functools
 import logging
+import os
 import time
 import uuid
 from datetime import timedelta
 from django.db import models
 from django.utils import timezone
+
+
+@functools.lru_cache(maxsize=1)
+def _boot_time():
+    """This host's boot time, epoch seconds (/proc/stat btime); None if unreadable."""
+    try:
+        with open('/proc/stat') as f:
+            return next(int(line.split()[1]) for line in f if line.startswith('btime '))
+    except (OSError, StopIteration, ValueError):
+        return None
+
+
+def _agent_process_gone(pid, last_heartbeat):
+    """True when no process on this host is the agent that sent last_heartbeat.
+
+    The pid is gone from /proc, or it now names a process started after that
+    heartbeat: the agent's own process sent it, so a later start means the
+    pid was reused. An unreadable process counts as present; the heartbeat
+    age remains the backstop.
+    """
+    try:
+        with open(f'/proc/{pid}/stat') as f:
+            stat = f.read()
+    except FileNotFoundError:
+        return True
+    except OSError:
+        return False
+    btime = _boot_time()
+    if btime is None:
+        return False
+    try:
+        # Field 22, starttime in clock ticks since boot; the fields after the
+        # command name's closing parenthesis start at field 3.
+        ticks = int(stat[stat.rindex(')') + 2:].split()[19])
+    except (ValueError, IndexError):
+        return False
+    started = btime + ticks / os.sysconf('SC_CLK_TCK')
+    return started > last_heartbeat.timestamp() + 1
 
 
 VALID_KINDS = (
@@ -187,18 +227,34 @@ class SystemAgent(models.Model):
         
     @classmethod
     def mark_stale_agents(cls):
-        """Mark agents as EXITED if they haven't sent a heartbeat in 3+ minutes."""
+        """Mark agents EXITED that have gone without reporting it.
+
+        An agent is gone when its heartbeat is 3+ minutes old, or, for an
+        agent on this host, as soon as its recorded process no longer
+        exists. The second catches an agent killed before it could report
+        EXITED (supervisord's SIGKILL, a crash, the OOM killer) on the next
+        read, rather than three minutes later.
+        """
+        log = logging.getLogger(__name__)
         threshold = timezone.now() - timedelta(minutes=3)
-        stale = cls.objects.filter(
-            last_heartbeat__lt=threshold,
-        ).exclude(
-            status='EXITED',
-        ).exclude(
-            operational_state='EXITED',
-        )
-        count = stale.update(status='EXITED', operational_state='EXITED')
+        live = cls.objects.exclude(status='EXITED').exclude(operational_state='EXITED')
+        count = live.filter(last_heartbeat__lt=threshold).update(
+            status='EXITED', operational_state='EXITED')
         if count:
-            logging.getLogger(__name__).info(f"Marked {count} stale agent(s) as EXITED")
+            log.info(f"Marked {count} stale agent(s) as EXITED")
+
+        import socket
+        here = socket.gethostname()
+        gone = [a.pk for a in live.filter(hostname=here, pid__isnull=False,
+                                          last_heartbeat__isnull=False)
+                .only('pk', 'pid', 'last_heartbeat')
+                if _agent_process_gone(a.pid, a.last_heartbeat)]
+        if gone:
+            n = cls.objects.filter(pk__in=gone).exclude(status='EXITED').update(
+                status='EXITED', operational_state='EXITED')
+            if n:
+                log.info(f"Marked {n} agent(s) EXITED: process gone")
+            count += n
         return count
 
     def update_stf_stats(self, increment_current=0, increment_total=0):
