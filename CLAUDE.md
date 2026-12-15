@@ -147,12 +147,9 @@ page template:
   of an unfocused window reports itself visible and polls forever.
 - **Dialogs**: `swfDialog.alert`, `.confirm`, `.prompt` and `.form`
   draw the one in-page dialog and return a Promise (usage at its
-  definition in the base template). The browser's own `alert`, `confirm`
-  and `prompt` are never used (Torre Wenaus, 2026-12-08: "absolutely no
-  browser popups anywhere ever"). A button or link that asks first
+  definition in the base template). A button or link that asks first
   carries `data-swf-confirm="message"`. `scripts/check_page_scripts.py`
-  refuses a pop-up in pre-commit and in swf-epicprod's autodeploy; with
-  `--syntax` it compiles the page scripts.
+  compiles the page scripts.
 - **Editor fit**: `swfFitEditor(el)` (or class `swf-fit-editor` on the
   textarea) grows an in-page document editor to the visible window.
 - **AI attribution**: `.ai-attr` / `.ai-attr-text` (purple-on-lavender
