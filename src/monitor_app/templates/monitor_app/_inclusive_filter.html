@@ -29,17 +29,16 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   .swf-if-n { display: none; min-width: 1.3em; margin-left: .35em; padding: 0 .35em; border-radius: 1em; background: #0d6efd; color: #fff; font-size: .75rem; font-weight: 600; text-align: center; }
   .swf-if-dd-on .swf-if-n { display: inline-block; }
   .swf-if-menu { position: absolute; top: calc(100% + .25rem); left: 0; z-index: 1020; min-width: 17rem; max-width: min(28rem, 90vw); padding: .5rem; background: #fff; border: 1px solid #ced4da; border-radius: .5rem; box-shadow: 0 .4rem 1rem rgba(0, 0, 0, .15); }
-  .swf-if-menu.swf-if-menu-right { left: auto; right: 0; }
   .swf-if-find { margin-bottom: .4rem; }
   .swf-if-list { max-height: 17rem; overflow-y: auto; }
   .swf-if-list a.swf-if-value { display: flex; align-items: center; gap: .5rem; padding: .2rem .35rem; border-radius: .25rem; font-size: .875rem; color: #212529; text-decoration: none; }
   .swf-if-list a.swf-if-value:hover { background: #f1f3f5; }
   .swf-if-tick { flex: none; width: 1em; height: 1em; border: 1px solid #6c757d; border-radius: .2em; background: #fff; }
   .swf-if-on .swf-if-tick { border-color: #0d6efd; background: #0d6efd; box-shadow: inset 0 0 0 .14em #fff; }
+  @media (forced-colors: active) { .swf-if-on .swf-if-tick { forced-color-adjust: none; background: Highlight; } }
   .swf-if-val { flex: 1; overflow-wrap: anywhere; }
   .swf-if-count { color: #6c757d; font-variant-numeric: tabular-nums; }
-  .swf-if-list a.swf-if-zero { color: #adb5bd; }
-  .swf-if-zero .swf-if-count { color: #ced4da; }
+  .swf-if-list a.swf-if-zero { color: #6c757d; font-style: italic; }
   .swf-if-zero .swf-if-tick { border-color: #ced4da; }
   .swf-if-none { padding: .2rem .35rem; font-size: .875rem; color: #6c757d; }
   .swf-if-foot { display: flex; justify-content: space-between; gap: 1rem; margin-top: .4rem; padding-top: .4rem; border-top: 1px solid #dee2e6; font-size: .8rem; color: #6c757d; }
@@ -54,19 +53,23 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   .swf-if-chip a:hover { background: rgba(0, 0, 0, .12); }
   .swf-if-summary a.swf-if-clear { font-size: .8125rem; }
   .swf-if-empty { margin-top: .5rem; padding: .6rem .9rem; border: 1px dashed #adb5bd; border-radius: .4rem; color: #495057; max-width: 60ch; }
-  /* In the site's latched header: one band under the menu bar; the chips
-     wrap to two lines at most and scroll beyond. */
-  .swf-if-summary.swf-if-pinned { margin: 0; padding: .3rem .75rem; background: var(--bs-body-bg, #fff); border-bottom: 1px solid #dee2e6; max-height: 4.2rem; overflow-y: auto; }
+  /* In the site's latched header: one line of constant height under the
+     menu bar, so a tick never moves the page; the chips scroll sideways. */
+  .swf-if-summary.swf-if-pinned { margin: 0; padding: 0 .75rem; height: 2.4rem; flex-wrap: nowrap; background: var(--bs-body-bg, #fff); border-bottom: 1px solid #dee2e6; }
+  .swf-if-pinned > * { flex: none; }
+  .swf-if-pinned > .swf-if-chips { flex: 1 1 0; min-width: 0; height: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  .swf-if-pinned .swf-if-chip { flex: none; white-space: nowrap; }
 </style>
+<noscript><style>.swf-if-search, .swf-if-find { display: none; }</style></noscript>
 <div class="swf-if" data-if-param="{{ inclusive_filter.param }}" data-if-narrow-param="{{ inclusive_filter.narrow_param }}" data-if-search-param="{{ inclusive_filter.search_param }}" data-if-match-param="{{ inclusive_filter.match_param }}" data-if-every="{% if inclusive_filter.every %}1{% else %}0{% endif %}" data-if-pin="{% if inclusive_filter.pin %}1{% else %}0{% endif %}" data-if-noun="{{ inclusive_filter.noun }}" data-if-legacy="{{ inclusive_filter.legacy_json }}" data-if-selections="{{ inclusive_filter.selections_json }}" data-if-narrow="{{ inclusive_filter.narrow_json }}">
     <div class="swf-if-bar">
         <input type="search" class="form-control form-control-sm swf-if-search" value="{{ inclusive_filter.search }}" placeholder="Search any column" aria-label="Search any column" title="Rows whose text contains this, in any column; applies together with the selections">
         {% for label, f in inclusive_filter.facet_rows %}
-        <details class="swf-if-dd{% if f.selected %} swf-if-dd-on{% endif %}" data-if-label="{{ label }}" data-if-facet="{{ f.key }}">
+        <details class="swf-if-dd{% if f.selected %} swf-if-dd-on{% endif %}" name="swf-if-{{ inclusive_filter.param }}" data-if-label="{{ label }}" data-if-facet="{{ f.key }}">
             <summary>{{ label }}<span class="swf-if-n">{{ f.selected }}</span></summary>
             <div class="swf-if-menu">
-                {% if f.find %}<input type="search" class="form-control form-control-sm swf-if-find" placeholder="Find in {{ label }}" aria-label="Find in {{ label }}">{% endif %}
-                <div class="swf-if-list">
+                {% if f.find %}<input type="search" class="form-control form-control-sm swf-if-find" autocomplete="off" placeholder="Find in {{ label }}" aria-label="Find in {{ label }}">{% endif %}
+                <div class="swf-if-list" role="group" aria-label="{{ label }}">
                     {% for item in f.items %}
                     <a href="{{ item.url }}" class="swf-if-value{% if item.active %} swf-if-on{% endif %}{% if not item.count and not item.active %} swf-if-zero{% endif %}" role="checkbox" aria-checked="{% if item.active %}true{% else %}false{% endif %}" data-if-key="{{ f.key }}" data-if-value="{{ item.raw }}" data-if-display="{{ item.value }}"><span class="swf-if-tick"></span><span class="swf-if-val">{{ item.value }}</span><span class="swf-if-count">{{ item.count }}</span></a>
                     {% endfor %}
@@ -83,13 +86,13 @@ inclusive_filter.pin the count and the chips join the site's latched header.
     {% if inclusive_filter.views %}
     <div class="swf-if-views">
         <span class="swf-if-label">Views:</span>
-        {% for v in inclusive_filter.views %}<a href="{{ v.url }}" class="swf-if-view{% if v.active %} swf-if-on{% endif %}" data-if-view="{{ v.pairs_json }}" data-if-view-names="{{ v.names_json }}"{% if v.title %} title="{{ v.title }}"{% endif %}>{{ v.label }}</a>{% endfor %}
+        {% for v in inclusive_filter.views %}<a href="{{ v.url }}" class="swf-if-view{% if v.active %} swf-if-on{% endif %}" data-if-view="{{ v.pairs_json }}"{% if v.active %} aria-current="true"{% endif %}{% if v.title %} title="{{ v.title }}"{% endif %}>{{ v.label }}</a>{% endfor %}
     </div>
     {% endif %}
-    <div class="swf-if-summary" role="status">
-        <span><strong class="swf-if-shown">{{ inclusive_filter.shown }}</strong> of <strong>{{ inclusive_filter.total }}</strong> {{ inclusive_filter.noun }}</span>
-        <span class="swf-if-chips">{% for c in inclusive_filter.chips %}<span class="swf-if-chip{% if c.frame %} swf-if-chip-frame{% endif %}"{% if c.frame %} title="From the link that opened this page"{% endif %}>{{ c.label }}: {{ c.value }}<a href="{{ c.url }}" data-if-drop="{{ c.key }}" data-if-drop-value="{{ c.raw }}"{% if c.frame %} data-if-drop-frame="1"{% endif %} aria-label="Remove {{ c.label }} {{ c.value }}">&times;</a></span>{% endfor %}</span>
+    <div class="swf-if-summary">
+        <span role="status"><strong class="swf-if-shown">{{ inclusive_filter.shown }}</strong> of <strong>{{ inclusive_filter.total }}</strong> {{ inclusive_filter.noun }}</span>
         <a href="{{ inclusive_filter.clear_url }}" data-if-clear class="swf-if-clear{% if not inclusive_filter.active and not inclusive_filter.search %} d-none{% endif %}">Clear all</a>
+        <span class="swf-if-chips" role="group" aria-label="Filters in force">{% for c in inclusive_filter.chips %}<span class="swf-if-chip{% if c.frame %} swf-if-chip-frame{% endif %}"{% if c.frame %} title="From the link that opened this page"{% endif %}>{{ c.label }}: {{ c.value }}<a href="{{ c.url }}" data-if-drop="{{ c.key }}" data-if-drop-value="{{ c.raw }}"{% if c.frame %} data-if-drop-frame="1"{% endif %} aria-label="Remove {{ c.label }} {{ c.value }}">&times;</a></span>{% endfor %}</span>
     </div>
     <div class="swf-if-empty{% if inclusive_filter.shown or not inclusive_filter.total %} d-none{% endif %}">No {{ inclusive_filter.noun }} match these filters. <a href="{{ inclusive_filter.clear_url }}" data-if-clear>Clear all filters</a></div>
 </div>
@@ -118,18 +121,33 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   // The frame a link opened the page with: pairs every row must carry.
   let narrow = JSON.parse(root.dataset.ifNarrow || '[]');
   const searchEl = root.querySelector('.swf-if-search');
-  let search = searchEl ? searchEl.value.trim().toLowerCase() : '';
+  // The search as typed; matched without regard to case.
+  let search = searchEl ? searchEl.value.trim() : '';
   const summary = root.querySelector('.swf-if-summary');
   const chipsEl = summary.querySelector('.swf-if-chips');
   const emptyEl = root.querySelector('.swf-if-empty');
+  const clearEls = root.querySelectorAll('[data-if-clear]');
   const rows = Array.from(document.querySelectorAll('tr[data-if]'));
   const rowValues = rows.map(function (tr) {
     try { return JSON.parse(tr.dataset.if || '{}'); } catch (e) { return {}; }
   });
-  // Each row's text, for the search: every column, as the reader sees it.
-  const rowText = rows.map(function (tr) {
-    return tr.textContent.replace(/\s+/g, ' ').toLowerCase();
-  });
+  // Each row's text, for the search: every column as the reader sees it,
+  // without the choices a select offers. Read anew when the search
+  // changes, since a page may edit its rows in place.
+  let rowText = [];
+  let textOf = null;
+  function readText() {
+    if (!search || textOf === search) return;
+    textOf = search;
+    rowText = rows.map(function (tr) {
+      let el = tr;
+      if (tr.querySelector('select')) {
+        el = tr.cloneNode(true);
+        el.querySelectorAll('select').forEach(function (sel) { sel.remove(); });
+      }
+      return el.textContent.replace(/\s+/g, ' ').toLowerCase();
+    });
+  }
   // The facets, from the checklists: key, label, and each value's anchor.
   const facets = Array.from(root.querySelectorAll('.swf-if-dd')).map(function (dd) {
     return {
@@ -141,7 +159,8 @@ inclusive_filter.pin the count and the chips join the site's latched header.
       }),
     };
   });
-  const facetOf = {};
+  // Maps keyed by what a link may name carry no inherited members.
+  const facetOf = Object.create(null);
   facets.forEach(function (f) { facetOf[f.key] = f; });
 
   function has(key, value) {
@@ -153,8 +172,12 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   function encode(sel) {
     return sel.map(function (p) { return p[0] + ':' + p[1]; }).join('|');
   }
-  function urlFor(sel, frame) {
+  function carriedBy(values, key) {
+    return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : [];
+  }
+  function urlFor(sel, frame, text) {
     const nar = frame || narrow;
+    const q = text === undefined ? search : text;
     const url = new URL(window.location.href);
     LEGACY.forEach(function (k) { url.searchParams.delete(k); });
     url.searchParams.delete(PARAM);
@@ -163,15 +186,14 @@ inclusive_filter.pin the count and the chips join the site's latched header.
     url.searchParams.delete(MATCH_PARAM);
     if (nar.length) url.searchParams.set(NARROW_PARAM, encode(nar));
     if (sel.length) url.searchParams.set(PARAM, encode(sel));
-    if (search) url.searchParams.set(SEARCH_PARAM, search);
+    if (q) url.searchParams.set(SEARCH_PARAM, q);
     return url;
   }
-  // The ticked values per facet; a key that names no facet (a stale
-  // link) asks for nothing.
+  // The ticked values per facet. A key that names no facet of the page
+  // is kept, and no row meets it: the filter is stated, so it must hold.
   function wanted() {
-    const out = {};
+    const out = Object.create(null);
     selections.forEach(function (p) {
-      if (!facetOf[p[0]]) return;
       (out[p[0]] = out[p[0]] || []).push(p[1]);
     });
     return out;
@@ -179,13 +201,13 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   // Whether the row is within the frame and the search, and the facets
   // whose selection it does not meet (null: outside frame or search).
   function failing(values, i, want) {
-    if (search && rowText[i].indexOf(search) < 0) return null;
+    if (search && rowText[i].indexOf(search.toLowerCase()) < 0) return null;
     for (let k = 0; k < narrow.length; k++) {
-      if ((values[narrow[k][0]] || []).indexOf(narrow[k][1]) < 0) return null;
+      if (carriedBy(values, narrow[k][0]).indexOf(narrow[k][1]) < 0) return null;
     }
     const out = [];
     Object.keys(want).forEach(function (key) {
-      const carried = values[key] || [];
+      const carried = carriedBy(values, key);
       const carries = function (v) { return carried.indexOf(v) >= 0; };
       if (EVERY ? !want[key].every(carries) : !want[key].some(carries)) out.push(key);
     });
@@ -211,9 +233,10 @@ inclusive_filter.pin the count and the chips join the site's latched header.
   // would give with the frame, the search and the other facets'
   // selections in force (under every: the rows now shown that carry it).
   function applyRows() {
+    readText();
     const want = wanted();
-    const counts = {};
-    facets.forEach(function (f) { counts[f.key] = {}; });
+    const counts = Object.create(null);
+    facets.forEach(function (f) { counts[f.key] = Object.create(null); });
     let shown = 0;
     rows.forEach(function (tr, i) {
       const fail = failing(rowValues[i], i, want);
@@ -223,7 +246,7 @@ inclusive_filter.pin the count and the chips join the site's latched header.
       if (fail === null) return;
       facets.forEach(function (f) {
         if (fail.length && (EVERY || fail.length > 1 || fail[0] !== f.key)) return;
-        (rowValues[i][f.key] || []).forEach(function (v) {
+        carriedBy(rowValues[i], f.key).forEach(function (v) {
           counts[f.key][v] = (counts[f.key][v] || 0) + 1;
         });
       });
@@ -253,19 +276,10 @@ inclusive_filter.pin the count and the chips join the site's latched header.
     span.appendChild(x);
     return span;
   }
-  // The shown form of a view's values: a value no row carries has no
-  // checklist entry to read it from.
-  const viewNames = {};
-  root.querySelectorAll('.swf-if-view').forEach(function (a) {
-    const pairs = JSON.parse(a.dataset.ifView || '[]');
-    const names = JSON.parse(a.dataset.ifViewNames || '[]');
-    pairs.forEach(function (p, i) { if (names[i] !== undefined) viewNames[p[0] + ':' + p[1]] = names[i]; });
-  });
   function shownName(key, value) {
     const f = facetOf[key];
     const it = f ? f.items.find(function (i) { return i.value === value; }) : null;
-    const named = viewNames[key + ':' + value];
-    return [f ? f.label : key, it ? it.display : (named !== undefined ? named : value)];
+    return [f ? f.label : key, it ? it.display : value];
   }
   function sameSet(a, b) {
     return a.length === b.length && a.every(function (p) {
@@ -300,23 +314,35 @@ inclusive_filter.pin the count and the chips join the site's latched header.
                                {ifDrop: p[0], ifDropValue: p[1]}));
     });
     if (search) {
-      const kept = search;
-      search = '';
-      const href = urlFor(selections).toString();
-      search = kept;
-      chipsEl.appendChild(chip('Search', search, false, href, {ifDropSearch: '1'}));
+      chipsEl.appendChild(chip('Search', search, false, urlFor(selections, narrow, '').toString(),
+                               {ifDropSearch: '1'}));
     }
     const active = selections.length > 0 || narrow.length > 0 || !!search;
+    clearEls.forEach(function (a) { a.href = urlFor([], [], '').toString(); });
     summary.querySelectorAll('.swf-if-clear').forEach(function (a) { a.classList.toggle('d-none', !active); });
     root.querySelectorAll('.swf-if-view').forEach(function (a) {
       const pairs = JSON.parse(a.dataset.ifView || '[]');
       const on = !narrow.length && sameSet(pairs, selections);
       a.classList.toggle('swf-if-on', on);
-      a.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (on) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+      a.href = urlFor(on ? [] : pairs, []).toString();
     });
   }
   function update() {
+    // Removing a chip or clearing all takes the focused link away: focus
+    // goes to the chip now in its place, else Clear all, else the search.
+    const held = summary.contains(document.activeElement) ? document.activeElement : null;
+    const at = held ? Array.from(chipsEl.querySelectorAll('a')).indexOf(held) : -1;
+    const before = chipsEl.children.length;
     paint();
+    // A new chip is the last one: bring it into view in the pinned line.
+    if (chipsEl.children.length > before) chipsEl.scrollLeft = chipsEl.scrollWidth;
+    if (held && (!held.isConnected || held.classList.contains('d-none'))) {
+      const links = chipsEl.querySelectorAll('a');
+      const next = links.length ? links[Math.min(Math.max(at, 0), links.length - 1)] : searchEl;
+      if (next) next.focus({preventScroll: true});
+    }
     const shown = applyRows();
     history.replaceState(null, '', urlFor(selections));
     document.dispatchEvent(new CustomEvent('swf-if-change', {detail: {
@@ -380,7 +406,7 @@ inclusive_filter.pin the count and the chips join the site's latched header.
     searchEl.addEventListener('input', function () {
       clearTimeout(timer);
       timer = setTimeout(function () {
-        search = searchEl.value.trim().toLowerCase();
+        search = searchEl.value.trim();
         update();
       }, 120);
     });
@@ -392,17 +418,31 @@ inclusive_filter.pin the count and the chips join the site's latched header.
     const menu = f.dd.querySelector('.swf-if-menu');
     const find = f.dd.querySelector('.swf-if-find');
     const none = f.dd.querySelector('.swf-if-none');
+    let narrowList = null;
     f.dd.addEventListener('toggle', function () {
       if (!f.dd.open) return;
       facets.forEach(function (g) { if (g !== f) g.dd.open = false; });
-      menu.classList.remove('swf-if-menu-right');
-      if (menu.getBoundingClientRect().right > document.documentElement.clientWidth - 8) {
-        menu.classList.add('swf-if-menu-right');
+      // Within the window: shifted left as far as it overhangs, never
+      // past the left edge.
+      menu.style.left = '0px';
+      const box = menu.getBoundingClientRect();
+      const over = box.right - (document.documentElement.clientWidth - 8);
+      if (over > 0) menu.style.left = -Math.min(over, Math.max(0, box.left - 8)) + 'px';
+      if (box.bottom > window.innerHeight && menu.scrollIntoView) menu.scrollIntoView({block: 'nearest'});
+      // Each opening starts from the whole list. The find box takes the
+      // focus except on touch, where that would raise the keyboard.
+      if (narrowList) {
+        find.value = '';
+        narrowList();
+        if (!window.matchMedia || window.matchMedia('(pointer: fine)').matches) find.focus();
       }
-      if (find) find.focus();
+    });
+    f.dd.addEventListener('focusout', function (ev) {
+      // Tab has left the checklist: it closes behind the reader.
+      if (ev.relatedTarget && !f.dd.contains(ev.relatedTarget)) f.dd.open = false;
     });
     if (find) {
-      find.addEventListener('input', function () {
+      narrowList = function () {
         const q = find.value.trim().toLowerCase();
         let left = 0;
         f.items.forEach(function (it) {
@@ -411,7 +451,8 @@ inclusive_filter.pin the count and the chips join the site's latched header.
           if (hit) left++;
         });
         if (none) none.classList.toggle('d-none', left > 0);
-      });
+      };
+      find.addEventListener('input', narrowList);
     }
   });
   document.addEventListener('click', function (ev) {

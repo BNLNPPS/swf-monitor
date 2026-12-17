@@ -189,15 +189,14 @@ class InclusiveFilter:
         return True
 
     def _failing(self, row, by_key, wanted):
-        """The facet keys whose selection the row does not meet. A
-        selection on a key that names no facet (a stale link) asks for
-        nothing."""
+        """The facet keys whose selection the row does not meet. No row
+        meets a selection on a key that names no facet of the page (a
+        saved link to a view the page no longer offers), as in the
+        frame: the filter is stated, so it must hold."""
         out = []
         for key, values in wanted.items():
             facet = by_key.get(key)
-            if facet is None:
-                continue
-            carried = set(facet.values(row))
+            carried = set(facet.values(row)) if facet is not None else set()
             if (not values <= carried) if self.every else (not values & carried):
                 out.append(key)
         return out
@@ -242,8 +241,10 @@ class InclusiveFilter:
             shown += 0 if row['if_hidden'] else 1
         return shown
 
-    def _url(self, request, selections, narrow=None):
+    def _url(self, request, selections, narrow=None, search=True):
         params = request.GET.copy()
+        if not search:
+            params.pop(SEARCH_PARAM, None)
         for legacy_param in self.legacy.values():
             params.pop(legacy_param, None)
         params.pop(self.param, None)
@@ -269,7 +270,8 @@ class InclusiveFilter:
         return self._url(request, [p for p in self.selections if p[0] != key])
 
     def clear_url(self, request):
-        return self._url(request, [], narrow=[])
+        """The page with no selection, no frame and no search."""
+        return self._url(request, [], narrow=[], search=False)
 
     def view_url(self, request, pairs):
         """The URL a view's button opens: its pairs as the whole
@@ -320,15 +322,16 @@ class InclusiveFilter:
                             'url': self._url(request, sel, narrow=narrow)})
         return out
 
-    def facet_rows(self, rows_all, facets, request):
+    def facet_rows(self, rows_all, facets, request, offered=()):
         """Every value of every facet with its count, its toggle URL and
         whether it is ticked. The count is the rows the value would give
         with the frame and the other facets' selections in force (under
         ``match='all'``, the rows now shown that carry it), so it says
         what ticking the value leads to. Nothing disappears: a value
-        that would give no row stays listed at zero, as does a ticked
-        value no row carries. The search text is not counted here; the
-        include's script counts with it."""
+        that would give no row stays listed at zero, as does a value no
+        row carries that is ticked, in the frame, or among ``offered``
+        (the views' pairs), so every chip has its entry. The search text
+        is not counted here; the include's script counts with it."""
         by_key = {f.key: f for f in facets}
         wanted = self._wanted()
         framed = [(row, self._failing(row, by_key, wanted))
@@ -344,8 +347,9 @@ class InclusiveFilter:
                     continue
                 for value in facet.values(row):
                     counts[value] += 1
-            for value in self.selected(facet.key):
-                counts.setdefault(value, 0)
+            for key, value in (*self.selections, *self.narrow, *offered):
+                if key == facet.key:
+                    counts.setdefault(value, 0)
             if callable(facet.order):
                 keys = sorted(counts, key=facet.order)
             elif facet.order:
@@ -376,8 +380,10 @@ class InclusiveFilter:
         chips in the site's latched header, for a page with a long
         table. ``views`` are ``View`` objects, offered as buttons."""
         rows_all = list(rows_all)
+        views = list(views or [])
+        offered = [p for v in views for p in v.pairs]
         return {
-            'facet_rows': self.facet_rows(rows_all, facets, request),
+            'facet_rows': self.facet_rows(rows_all, facets, request, offered),
             'active_filters': self.active_filters(facets),
             'narrow_filters': self.narrow_filters(facets),
             'union_filters': self.union_filters(facets),
@@ -395,11 +401,8 @@ class InclusiveFilter:
                        'url': self.view_url(request, v.pairs),
                        'active': (not self.narrow
                                   and sorted(v.pairs) == sorted(self.selections)),
-                       'pairs_json': json.dumps([list(p) for p in v.pairs]),
-                       # The shown form of each value, for a chip of a
-                       # value no row carries (it has no checklist entry).
-                       'names_json': json.dumps([d for _l, d in self._labelled(v.pairs, facets)])}
-                      for v in (views or [])],
+                       'pairs_json': json.dumps([list(p) for p in v.pairs])}
+                      for v in views],
             'noun': self.noun,
             'search': self.search,
             'search_param': SEARCH_PARAM,

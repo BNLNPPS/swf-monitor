@@ -66,8 +66,11 @@ def test_legacy_parameter_is_read_into_the_frame():
     assert shown('process=DVCS', legacy={'process': 'process'}) == 'ce'
 
 
-def test_selection_on_an_unknown_facet_asks_for_nothing():
-    assert shown('f=nosuch:x|beam:5x41') == 'e'
+def test_no_row_meets_a_selection_on_a_facet_the_page_lacks():
+    assert shown('f=nosuch:x') == ''
+    assert shown('f=nosuch:x|beam:5x41') == ''
+    assert shown('n=nosuch:x') == ''
+    assert counts('f=nosuch:x', 'beam') == {'10x100': 0, '18x275': 0, '5x41': 0}
 
 
 def test_counts_say_what_a_tick_leads_to():
@@ -85,6 +88,22 @@ def test_counts_under_the_every_rule_are_within_the_shown_rows():
 
 def test_ticked_value_no_row_carries_stays_listed():
     assert counts('f=beam:1x1', 'beam')['1x1'] == 0
+
+
+def test_frame_and_view_values_no_row_carries_are_listed():
+    assert counts('n=beam:1x1', 'beam')['1x1'] == 0
+    req = Req()
+    ctx = InclusiveFilter(req.GET).context(
+        ROWS, FACETS, req, views=[View('Gone', [('beam', '2x2')])])
+    beam = dict(ctx['facet_rows'])['Beam']
+    assert [i['count'] for i in beam['items'] if i['raw'] == '2x2'] == [0]
+
+
+def test_clear_drops_the_search_too():
+    req = Req('campaign=26.07&q=dis&n=process:DVCS&f=beam:18x275')
+    flt = InclusiveFilter(req.GET)
+    assert flt.clear_url(req) == '/pcs/plan/?campaign=26.07'
+    assert 'q=dis' in flt.toggle_url(req, 'beam', '5x41')
 
 
 def test_echo_and_urls_carry_no_match():

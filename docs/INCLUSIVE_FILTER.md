@@ -10,7 +10,7 @@ page (swf-epicprod `pcs/views.py`, `pcs_campaign_plan`).
 - A row of buttons, one per facet, beside the search box. A button
   opens the facet's checklist: every value with a tick box and a count;
   a list of eight values or more carries a find box. One checklist is
-  open at a time; a click elsewhere or Escape closes it. A button whose
+  open at a time; a click elsewhere, Escape or tabbing out closes it. A button whose
   facet has ticked values is filled and shows how many.
 - Ticked values of one facet are alternatives; facets narrow each
   other. Requestor INCLUSIVE and EDT with Beam 18x275 shows the rows of
@@ -27,9 +27,9 @@ page (swf-epicprod `pcs/views.py`, `pcs_campaign_plan`).
   offers Clear all.
 - A page with a long table seats the count and the chips in the site's
   latched header (`context(..., pin=True)`), so the selection stays in
-  view while the rows scroll. The chips wrap to two lines and scroll
-  beyond; the header's height change is announced so the column-header
-  latch and the wide-table frame follow it.
+  view while the rows scroll. The line keeps one height, so a tick
+  never moves the page: the chips scroll sideways in it, and the count
+  and Clear all stay in place.
 - A page may offer views (`context(..., views=[View(label, pairs,
   title)])`): named selections as one-click buttons under the bar. A
   view replaces the selection and drops the frame; a click on the view
@@ -53,8 +53,15 @@ bookmark or a link sent to someone opens it. Back leaves the page.
     ?f=requestor:INCLUSIVE|requestor:EDT|beam:18x275
 
 A `match` parameter in a link is not read and is dropped from the URLs
-the filter writes: a link that carries one opens by the rule above. A
-selection whose key names no facet asks for nothing.
+the filter writes: every link opens by the rule above, so one with
+values in several facets shows the rows carrying a value of each. Rows
+carrying two values of one facet at once are asked for with the frame
+(`n=requestor:INCLUSIVE|requestor:EDT`).
+
+No row meets a pair whose key names no facet of the page, in `f` or in
+`n`: a saved link to a filter the page no longer offers opens an empty
+table with its chips and Clear all, never the whole table under a
+filter that is not applied.
 
 A link may frame the page with `n`, the same syntax: pairs every row
 must carry, which is what a count on another page means (the completion

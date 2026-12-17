@@ -1223,6 +1223,10 @@ function applyNavMode(mode) {
           'table.dataTable, table.swf-sortable, table.swf-latch-head';
         let tableFrameUpdatePending = false;
         let tableFrameFitPending = false;
+        // DataTables wraps a table when it starts. A frame set before that
+        // ends up outside the wrapper and a second one goes inside, so
+        // sortable tables wait until theirs have started.
+        let sortableTablesStarted = false;
 
         function ensureTableFrame(table) {
           if (table.parentElement &&
@@ -1261,6 +1265,7 @@ function applyNavMode(mode) {
 
         function updateTableFrame(table) {
           if (!table.matches(tableSelector) || !table.parentNode) return;
+          if (!sortableTablesStarted && table.classList.contains('swf-sortable')) return;
           const frame = ensureTableFrame(table);
           const availableWidth = frame.getBoundingClientRect().width;
           const isWide = table.scrollWidth > availableWidth + 1;
@@ -1318,6 +1323,8 @@ function applyNavMode(mode) {
           // House sortable tables get chrome-free DataTables sorting before
           // the adaptive frame measures their rendered column widths.
           // data-swf-order="N,desc" opts a table into a default sort.
+          // Frame updates run on an animation frame, after this loop.
+          sortableTablesStarted = true;
           $('table.swf-sortable').each(function () {
             const spec = this.getAttribute('data-swf-order');
             let order = [];
