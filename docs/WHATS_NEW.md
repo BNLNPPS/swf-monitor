@@ -105,10 +105,10 @@ title opens the item page, which carries the whole item, the comment
 thread, the edit form and the version list.
 
 Above the list, the inclusive filter ([INCLUSIVE_FILTER.md](INCLUSIVE_FILTER.md)),
-fixed to match all, so it has no Match control: the search box at its
-top narrows the rows by text, and below it every tag and importance
-level is offered with its count; the list shows the items carrying
-every selection. Every element of the page state is in the URL: `f`
+fixed to every ticked value: the search box narrows the rows by text,
+and the Tags button beside it opens the checklist of every tag and
+importance level with its count; the list shows the items carrying
+every ticked value. Every element of the page state is in the URL: `f`
 for the filter, `q` for the search, and `open=all` for the expanded
 list.
 

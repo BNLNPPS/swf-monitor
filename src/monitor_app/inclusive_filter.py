@@ -1,27 +1,31 @@
-"""Inclusive filter: a facet filter whose selections widen, never narrow.
+"""Inclusive filter: a facet filter of checklists, one per column.
 
-Clicking a value selects it and every value stays listed with its count.
-Each further click adds that value's rows, whatever facet it belongs to:
-the rows shown are the union of everything selected. Clicking a selected
-value deselects it; a facet's All clears that facet; clear all clears
-everything. With nothing selected every row is shown.
+Each facet is a button that opens a checklist of its values with counts.
+Ticked values of one facet are alternatives; facets narrow each other:
+Requestor INCLUSIVE and EDT with Beam 18x275 shows the rows of either
+group at that beam. Every value stays listed; its count is the number of
+rows it would give with the other facets' selections in force, and a
+value that would give none is greyed. The selection shows as removable
+chips beside the shown count; Clear all clears everything. With nothing
+selected every row is shown. A page whose rows carry several values of
+one facet and whose reader wants the rows carrying every ticked value
+fixes that rule with ``match='all'``.
 
 The selection is applied in the browser. The server renders every row
 once, each carrying its facet values in a ``data-if`` attribute and the
 initial hidden state from the URL, and the include's script does the
-rest without a request: bold, show and hide, the shown count, the
-statement, the URL. State rides one URL parameter, ``f``, the selections
-in click order as ``facet:value`` pairs joined by ``|``
+rest without a request: the ticks, show and hide, the counts, the chips,
+the URL. State rides one URL parameter, ``f``, the selections in click
+order as ``facet:value`` pairs joined by ``|``
 (``?f=process:DIS|beam:10x100``), rewritten with replaceState on each
 click, so the page stays bookmarkable and a consumer that carries the
 page's query forward carries the keys. A link may also frame the page
-with ``n``, the same syntax, pairs a row must ALL carry (an intersection,
-what a count on another page means); clicks widen within that frame and
-clear all drops it. A page that had one parameter per facet names them
-in ``legacy``; those meant an intersection and are read into ``n``, so
-old links open exactly what they opened before. The Match control
-switches the selections between any (the union, the default) and all
-(``match=all``, the intersection).
+with ``n``, the same syntax, pairs a row must ALL carry (what a count on
+another page means); the frame shows as chips of its own and clear all
+drops it. A page that had one parameter per facet names them in
+``legacy``; those are read into ``n``, so old links open exactly what
+they opened before. The former ``match`` URL parameter is no longer
+read or written.
 
 Usage, on a view whose rows are plain mappings::
 
@@ -37,6 +41,9 @@ An element with class ``swf-if-shown`` receives the shown count. A page
 script that must follow the selection listens for the ``swf-if-change``
 event on ``document`` (``detail.selections``, ``detail.query``,
 ``detail.shown``) and reads visible rows as ``tr[data-if]:not(.swf-if-hidden)``.
+``context(..., pin=True)`` seats the count and the chips in the site's
+latched header; ``views=[View(...)]`` offers named selections as one-click
+buttons.
 """
 
 import json
@@ -76,25 +83,38 @@ SEARCH_PARAM = 'q'
 # name an intersection (the completion panel's cells, the former
 # one-per-facet links). Clicks on the page add to f, never to n.
 NARROW_PARAM = 'n'
-# The match mode: ``any`` (the default, absent from the URL), a row shows
-# when it carries any selection; ``all``, only when it carries every one.
+# The former match mode's URL parameter: no longer read; dropped from
+# the URLs the filter writes.
 MATCH_PARAM = 'match'
 MATCH_ANY = 'any'
 MATCH_ALL = 'all'
+# A checklist longer than this carries a find box.
+FIND_FROM = 8
+
+
+class View:
+    """A named selection offered as a one-click button: ``pairs`` are
+    (facet key, value) and replace whatever is selected; a second click
+    clears them. ``title`` is the button's hover text."""
+
+    def __init__(self, label, pairs, title=''):
+        self.label = label
+        self.pairs = [(str(k), str(v)) for k, v in pairs]
+        self.title = title
 
 
 class InclusiveFilter:
-    """The selections in ``query`` (``f``), matched as a union or, with
-    ``match=all``, as an intersection; a narrowing frame (``n``, an
-    intersection: every pair must hold); and a free-text search (``q``),
-    applied in the browser over each row: a row shows when it carries
-    every narrowing pair, matches any selection (every selection under
-    ``match=all``; or none is made), and contains the search text. A
-    page's former one-per-facet parameters meant an intersection, so they
-    are read into the frame. ``noun`` names what a row is on the page
-    ("configurations"), for the text the include shows. ``match`` fixes
-    the mode for a page that has only one: the include then shows no
-    Match control and the URLs carry no ``match`` parameter."""
+    """The selections in ``query`` (``f``): ticked values of one facet
+    are alternatives and facets narrow each other; a narrowing frame
+    (``n``: every pair must hold); and a free-text search (``q``),
+    applied in the browser over each row. A row shows when it carries
+    every narrowing pair, carries a ticked value of every facet that has
+    one, and contains the search text. A page's former one-per-facet
+    parameters are read into the frame. ``noun`` names what a row is on
+    the page ("configurations"), for the text the include shows.
+    ``match='all'`` fixes the other rule for a page whose rows carry
+    several values of a facet: a row shows only when it carries every
+    ticked value. ``match='any'`` is accepted and means the default."""
 
     def __init__(self, query, param=PARAM, legacy=None, noun='rows', match=None):
         self.param = param
@@ -102,10 +122,7 @@ class InclusiveFilter:
         self.noun = noun
         if match not in (None, MATCH_ANY, MATCH_ALL):
             raise ValueError(f'match is {MATCH_ANY!r} or {MATCH_ALL!r}, not {match!r}')
-        self.match_fixed = match is not None
-        self.match = match or (
-            MATCH_ALL if query and (query.get(MATCH_PARAM) or '').strip() == MATCH_ALL
-            else MATCH_ANY)
+        self.every = match == MATCH_ALL
         self.search = ((query.get(SEARCH_PARAM) or '').strip()
                        if query else '')
         self.selections = []
@@ -156,38 +173,47 @@ class InclusiveFilter:
             out[NARROW_PARAM] = self.encode(self.narrow)
         if self.selections:
             out[self.param] = self.encode()
-            if self.match == MATCH_ALL and not self.match_fixed:
-                out[MATCH_PARAM] = MATCH_ALL
         return out
 
-    def _wanted(self):
+    def _wanted(self, selections=None):
         wanted = {}
-        for key, value in self.selections:
+        for key, value in (self.selections if selections is None else selections):
             wanted.setdefault(key, set()).add(value)
         return wanted
 
-    def matches(self, row, facets):
-        """Whether the row carries every narrowing pair and ANY selected
-        value (EVERY selected value under ``match=all``; or none is made)."""
-        by_key = {f.key: f for f in facets}
+    def _in_frame(self, row, by_key):
         for key, value in self.narrow:
             facet = by_key.get(key)
             if facet is None or value not in facet.values(row):
                 return False
-        if not self.selections:
-            return True
-        if self.match == MATCH_ALL:
-            return all(by_key.get(key) is not None and value in by_key[key].values(row)
-                       for key, value in self.selections)
-        for key, values in self._wanted().items():
+        return True
+
+    def _failing(self, row, by_key, wanted):
+        """The facet keys whose selection the row does not meet. A
+        selection on a key that names no facet (a stale link) asks for
+        nothing."""
+        out = []
+        for key, values in wanted.items():
             facet = by_key.get(key)
-            if facet is not None and values & set(facet.values(row)):
-                return True
-        return False
+            if facet is None:
+                continue
+            carried = set(facet.values(row))
+            if (not values <= carried) if self.every else (not values & carried):
+                out.append(key)
+        return out
+
+    def matches(self, row, facets):
+        """Whether the row carries every narrowing pair and, for every
+        facet with ticked values, one of them (every one of them under
+        ``match='all'``)."""
+        by_key = {f.key: f for f in facets}
+        if not self._in_frame(row, by_key):
+            return False
+        return not self._failing(row, by_key, self._wanted())
 
     def apply(self, rows, facets):
-        """The rows within the frame matching ANY selection (EVERY one
-        under ``match=all``); all rows when nothing is in force."""
+        """The rows within the frame that meet the selection; all rows
+        when nothing is in force."""
         if not self.active:
             return list(rows)
         return [row for row in rows if self.matches(row, facets)]
@@ -216,7 +242,7 @@ class InclusiveFilter:
             shown += 0 if row['if_hidden'] else 1
         return shown
 
-    def _url(self, request, selections, narrow=None, match=None):
+    def _url(self, request, selections, narrow=None):
         params = request.GET.copy()
         for legacy_param in self.legacy.values():
             params.pop(legacy_param, None)
@@ -224,18 +250,12 @@ class InclusiveFilter:
         params.pop(NARROW_PARAM, None)
         params.pop(MATCH_PARAM, None)
         narrow = self.narrow if narrow is None else narrow
-        match = self.match if match is None else match
         if narrow:
             params[NARROW_PARAM] = self.encode(narrow)
         if selections:
             params[self.param] = self.encode(selections)
-        if match == MATCH_ALL and not self.match_fixed:
-            params[MATCH_PARAM] = MATCH_ALL
         encoded = params.urlencode()
         return f'{request.path}?{encoded}' if encoded else request.path
-
-    def match_url(self, request, match):
-        return self._url(request, self.selections, match=match)
 
     def toggle_url(self, request, key, value):
         pair = (key, value)
@@ -251,6 +271,15 @@ class InclusiveFilter:
     def clear_url(self, request):
         return self._url(request, [], narrow=[])
 
+    def view_url(self, request, pairs):
+        """The URL a view's button opens: its pairs as the whole
+        selection, no frame; the page with nothing selected when they
+        already are the selection."""
+        pairs = list(pairs)
+        if not self.narrow and sorted(pairs) == sorted(self.selections):
+            pairs = []
+        return self._url(request, pairs, narrow=[])
+
     def _labelled(self, pairs, facets):
         by_key = {f.key: f for f in facets}
         out = []
@@ -265,7 +294,8 @@ class InclusiveFilter:
         return self._labelled(self.narrow, facets)
 
     def union_filters(self, facets):
-        """(label, shown value) per selection, in click order."""
+        """(label, shown value) per selection, in click order. (The name
+        is from the former rule, kept for callers.)"""
         return self._labelled(self.selections, facets)
 
     def active_filters(self, facets):
@@ -273,16 +303,47 @@ class InclusiveFilter:
         consumer states about the slice."""
         return self.narrow_filters(facets) + self.union_filters(facets)
 
+    def chips(self, facets, request):
+        """One removable chip per filter in force, the frame first:
+        its label, shown value, whether it is a frame pair, and the URL
+        that drops it."""
+        by_key = {f.key: f for f in facets}
+        out = []
+        for frame, pairs in ((True, self.narrow), (False, self.selections)):
+            for key, value in pairs:
+                facet = by_key.get(key)
+                narrow = [p for p in self.narrow if not (frame and p == (key, value))]
+                sel = [p for p in self.selections if frame or p != (key, value)]
+                out.append({'key': key, 'raw': value, 'frame': frame,
+                            'label': facet.label if facet else key,
+                            'value': facet.display(value) if facet else value,
+                            'url': self._url(request, sel, narrow=narrow)})
+        return out
+
     def facet_rows(self, rows_all, facets, request):
-        """Every value of every facet with its count over all rows, its
-        toggle URL and whether it is selected. A selected value with no
-        rows stays listed at zero; nothing disappears."""
+        """Every value of every facet with its count, its toggle URL and
+        whether it is ticked. The count is the rows the value would give
+        with the frame and the other facets' selections in force (under
+        ``match='all'``, the rows now shown that carry it), so it says
+        what ticking the value leads to. Nothing disappears: a value
+        that would give no row stays listed at zero, as does a ticked
+        value no row carries. The search text is not counted here; the
+        include's script counts with it."""
+        by_key = {f.key: f for f in facets}
+        wanted = self._wanted()
+        framed = [(row, self._failing(row, by_key, wanted))
+                  for row in rows_all if self._in_frame(row, by_key)]
         out = []
         for facet in facets:
             counts = {}
             for row in rows_all:
                 for value in facet.values(row):
-                    counts[value] = counts.get(value, 0) + 1
+                    counts.setdefault(value, 0)
+            for row, failing in framed:
+                if failing and (self.every or failing != [facet.key]):
+                    continue
+                for value in facet.values(row):
+                    counts[value] += 1
             for value in self.selected(facet.key):
                 counts.setdefault(value, 0)
             if callable(facet.order):
@@ -302,28 +363,43 @@ class InclusiveFilter:
                           for v in keys],
                 'all_url': self.clear_facet_url(request, facet.key),
                 'all_active': not chosen,
+                'selected': len(chosen),
+                'find': len(keys) >= FIND_FROM,
             }))
         return out
 
-    def context(self, rows_all, facets, request):
-        """The template include's context: facet rows, the active list,
-        the clear-all URL, and the state the include's script starts
-        from (the parameter name, the legacy parameters it drops from
-        the URL, the selections)."""
+    def context(self, rows_all, facets, request, pin=False, views=None):
+        """The template include's context: facet rows, the chips, the
+        counts, the clear-all URL, and the state the include's script
+        starts from (the parameter name, the legacy parameters it drops
+        from the URL, the selections). ``pin`` seats the count and the
+        chips in the site's latched header, for a page with a long
+        table. ``views`` are ``View`` objects, offered as buttons."""
+        rows_all = list(rows_all)
         return {
             'facet_rows': self.facet_rows(rows_all, facets, request),
             'active_filters': self.active_filters(facets),
             'narrow_filters': self.narrow_filters(facets),
             'union_filters': self.union_filters(facets),
+            'chips': self.chips(facets, request),
             'clear_url': self.clear_url(request),
             'active': self.active,
+            'total': len(rows_all),
+            'shown': sum(1 for row in rows_all if self.matches(row, facets)),
             'param': self.param,
             'narrow_param': NARROW_PARAM,
-            'match': self.match,
-            'match_fixed': self.match_fixed,
             'match_param': MATCH_PARAM,
-            'match_any_url': self.match_url(request, MATCH_ANY),
-            'match_all_url': self.match_url(request, MATCH_ALL),
+            'every': self.every,
+            'pin': bool(pin),
+            'views': [{'label': v.label, 'title': v.title,
+                       'url': self.view_url(request, v.pairs),
+                       'active': (not self.narrow
+                                  and sorted(v.pairs) == sorted(self.selections)),
+                       'pairs_json': json.dumps([list(p) for p in v.pairs]),
+                       # The shown form of each value, for a chip of a
+                       # value no row carries (it has no checklist entry).
+                       'names_json': json.dumps([d for _l, d in self._labelled(v.pairs, facets)])}
+                      for v in (views or [])],
             'noun': self.noun,
             'search': self.search,
             'search_param': SEARCH_PARAM,
