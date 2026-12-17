@@ -78,6 +78,12 @@ class ProposalProposeView(_AiApiView):
         return Response(result, status=status.HTTP_200_OK)
 
 
+PLAN_DENIAL_REFUSAL = ('Denying a campaign-plan proposal, or undoing its denial, '
+                       'decides the row, which the physics analysis coordinators '
+                       '(PAC) and operations do. Your account holds neither '
+                       'role; an administrator can grant it on the User admin page.')
+
+
 class ProposalDecideView(_AiApiView):
     def post(self, request):
         """Approve or deny pending AI proposals.
@@ -87,16 +93,21 @@ class ProposalDecideView(_AiApiView):
         (optional audit record of the selecting filter).
 
         Approving a campaign-plan proposal sets its target events and
-        priority, so a person approves one only with the PAC or operations
-        role (swf-monitor docs/AUTHORITY.md); the check is the priority
-        endpoints' own (``pcs.api_views._priority_refusal``).
+        priority, and denying one decides its row as much: a denied row
+        gets no edition when the campaign is populated. A person does
+        either only with the PAC or operations role (swf-monitor
+        docs/AUTHORITY.md); the check is the priority endpoints' own
+        (``pcs.api_views._priority_refusal``).
         """
-        if (request.data.get('decision') or '').strip() == 'approve':
+        decision = (request.data.get('decision') or '').strip()
+        if decision in ('approve', 'deny'):
             from pcs.api_views import PLAN_APPROVAL_REFUSAL, _priority_refusal
             if services.selects_campaign_plan(
                     request.data.get('names') or [],
                     request.data.get('ids') or []):
-                refused = _priority_refusal(request, PLAN_APPROVAL_REFUSAL)
+                refused = _priority_refusal(
+                    request, PLAN_APPROVAL_REFUSAL if decision == 'approve'
+                    else PLAN_DENIAL_REFUSAL)
                 if refused is not None:
                     return refused
         try:
@@ -128,13 +139,18 @@ class ProposalUndoView(_AiApiView):
         same executor, origin-stamped ``undo``; expired offers (record
         moved on) are counted in ``moved``, never silently skipped.
         Undoing a campaign-plan proposal sets target events and priority
-        back, so it takes the PAC or operations role, as approving does.
+        back, and undoing a denial reopens the row, so either takes the
+        PAC or operations role, as approving and denying do.
         """
         from pcs.api_views import PLAN_APPROVAL_REFUSAL, _priority_refusal
-        if services.selects_campaign_plan(request.data.get('names') or [],
-                                          request.data.get('ids') or [],
-                                          status='executed'):
+        names = request.data.get('names') or []
+        ids = request.data.get('ids') or []
+        if services.selects_campaign_plan(names, ids, status='executed'):
             refused = _priority_refusal(request, PLAN_APPROVAL_REFUSAL)
+            if refused is not None:
+                return refused
+        elif services.selects_campaign_plan(names, ids, status='denied'):
+            refused = _priority_refusal(request, PLAN_DENIAL_REFUSAL)
             if refused is not None:
                 return refused
         try:
