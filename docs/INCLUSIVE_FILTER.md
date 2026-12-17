@@ -1,64 +1,84 @@
 # Inclusive filter
 
-A facet filter whose selections widen the shown set instead of narrowing
-it, applied in the browser. `monitor_app/inclusive_filter.py` and the
-include `monitor_app/_inclusive_filter.html`; first used on the campaign
-plan page (swf-epicprod `pcs/views.py`, `pcs_campaign_plan`).
+A facet filter of checklists, one per column, applied in the browser.
+`monitor_app/inclusive_filter.py` and the include
+`monitor_app/_inclusive_filter.html`; first used on the campaign plan
+page (swf-epicprod `pcs/views.py`, `pcs_campaign_plan`).
 
 ## Behavior
 
-- Every facet lists every value with its count over all rows. Nothing
-  disappears when a selection is made; a selected value with no rows
-  stays listed at zero.
-- Clicking a value selects it, shown bold and underlined. The Match
-  control at the top decides what the selections show. Match any, the
-  default: the union of every selected value, across facets as well as
-  within one, so Process DIS plus Beam 10x100 shows the rows that are
-  DIS or at 10x100. Match all: only the rows carrying every selected
-  value, so the same two show the DIS rows at 10x100. The control
-  states both in one line, in the page's own noun (the plan says
-  "configurations"; `InclusiveFilter(..., noun=...)`, default "rows").
-- Clicking a selected value deselects it. A facet's All clears that
-  facet. Clear all clears everything. With nothing selected every row
-  is shown.
-- The statement under the facet rows names the selections in click
-  order: "Showing rows matching any of: Process: DIS Beam: 10x100"
-  ("all of" under Match all).
+- A row of buttons, one per facet, beside the search box. A button
+  opens the facet's checklist: every value with a tick box and a count;
+  a list of eight values or more carries a find box. One checklist is
+  open at a time; a click elsewhere, Escape or tabbing out closes it. A button whose
+  facet has ticked values is filled and shows how many.
+- Ticked values of one facet are alternatives; facets narrow each
+  other. Requestor INCLUSIVE and EDT with Beam 18x275 shows the rows of
+  either group at that beam. With nothing ticked every row is shown.
+- Every value stays listed. Its count is the number of rows it would
+  give with the frame, the search and the other facets' selections in
+  force, so it says what a tick leads to; a value that would give no
+  row is greyed, and can still be ticked.
+- The selection shows as chips beside the shown count ("42 of 579
+  configurations", in the page's own noun: `InclusiveFilter(...,
+  noun=...)`, default "rows"), one chip per ticked value in click
+  order, each with a × that removes it; the search text is a chip too.
+  Clear all clears everything. When no row matches, a note says so and
+  offers Clear all.
+- A page with a long table seats the count and the chips in the site's
+  latched header (`context(..., pin=True)`), so the selection stays in
+  view while the rows scroll. The line keeps one height, so a tick
+  never moves the page: the chips scroll sideways in it, and the count
+  and Clear all stay in place.
+- A page may offer views (`context(..., views=[View(label, pairs,
+  title)])`): named selections as one-click buttons under the bar. A
+  view replaces the selection and drops the frame; a click on the view
+  in force clears it.
+- A page whose rows carry several values of a facet and whose reader
+  wants the rows carrying every ticked value fixes that rule:
+  `InclusiveFilter(..., match='all')`. Counts are then the rows now
+  shown that carry the value. What's new uses it for its tags.
 - A click costs no request. The server renders every row once with its
   facet values and the initial hidden state; the include's script
-  applies each click to the page: the bold marks, the rows, the shown
-  count, the statement, the URL. On the campaign plan, 1070 rows, the
-  table changes in about 50 ms.
+  applies each click to the page: the ticks, the rows, the counts, the
+  chips, the URL.
 
 ## URL contract
 
 One parameter carries the state: `f`, the selections as `facet:value`
 pairs joined by `|`, in click order, rewritten with `replaceState` on
 every click, so the address bar always holds the current state and a
-bookmark opens it. Back leaves the page.
+bookmark or a link sent to someone opens it. Back leaves the page.
 
-    ?f=process:DIS|beam:10x100
+    ?f=requestor:INCLUSIVE|requestor:EDT|beam:18x275
 
-Match all adds `match=all`; Match any, the default, is the parameter's
-absence. A page with one mode fixes it (`InclusiveFilter(..., match='all')`):
-the include then shows no Match control and the URLs carry no `match`.
+A `match` parameter in a link is not read and is dropped from the URLs
+the filter writes: every link opens by the rule above, so one with
+values in several facets shows the rows carrying a value of each. Rows
+carrying two values of one facet at once are asked for with the frame
+(`n=requestor:INCLUSIVE|requestor:EDT`).
+
+No row meets a pair whose key names no facet of the page, in `f` or in
+`n`: a saved link to a filter the page no longer offers opens an empty
+table with its chips and Clear all, never the whole table under a
+filter that is not applied.
 
 A link may frame the page with `n`, the same syntax: pairs every row
-must carry, an intersection, which is what a count on another page
-means (the completion panel's "priority 1, below target" cell opens
-exactly the rows it counts). Clicks widen within the frame; clear all
-drops it. The statement reads "Showing rows within Priority: 1 Status:
-below target matching any of: ...".
+must carry, which is what a count on another page means (the completion
+panel's "priority 1, below target" cell opens exactly the rows it
+counts). The frame shows as chips of its own colour; each × drops one
+pair and Clear all drops the frame.
 
 A page that previously carried one parameter per facet lists them in
-`legacy`. Those parameters meant an intersection, so they are read into
-the frame and dropped from the URLs the filter writes; old links open
-exactly what they opened before. Consumers that carry a page's filter
-state forward (the campaign plan's Time history embed and the Snapper
-Campaign focus view) carry `n`, `f` and `match`. The search, `q`,
-narrows the table in the browser only: no consumer carries it and the
-server-side apply does not read it. A value containing `|`
-cannot be encoded; no filtered value on the plan carries one.
+`legacy`. They are read into the frame and dropped from the URLs the
+filter writes; old links open exactly what they opened before.
+Consumers that carry a page's filter state forward (the campaign
+plan's Time history embed and the Snapper Campaign focus view) carry
+`n` and `f`. The search, `q`, narrows the table in the browser only: no
+consumer carries it and the server-side apply does not read it, so the
+counts the server renders are without it and the script recounts on
+load. A value containing `|` cannot be encoded; no filtered value on
+the plan carries one.
 
 ## Usage
 
@@ -82,7 +102,8 @@ row:
     ...
     <tr data-if="{{ r.if_attr }}"{% if r.if_hidden %} class="swf-if-hidden"{% endif %}>
 
-An element with class `swf-if-shown` receives the shown count. Page
+An element with class `swf-if-shown` receives the shown count, as the
+include's own count does. Page
 scripts that must follow the selection listen for the `swf-if-change`
 event on `document`, whose `detail` carries `selections`, `query` (the
 `f=...` fragment, URL-encoded) and `shown`, and read the visible rows as
@@ -100,16 +121,18 @@ multi-membership axis; None or empty for none); `display` maps a stored
 value to its shown form; `order` is a list of values or a sort key,
 else values sort. `InclusiveFilter.echo` is the query fragment that
 reproduces the slice, for `urlencode`; `matches`, `apply`,
-`active_filters`, and the link builders `toggle_url`, `clear_facet_url`
-and `clear_url` serve the server side and the no-script fallback: the
-anchors keep server URLs, so a middle click opens the right page.
+`active_filters`, `chips`, and the link builders `toggle_url`,
+`clear_facet_url`, `view_url` and `clear_url` serve the server side and
+the no-script fallback: the checklists are `details` elements and every
+value, chip and view is an anchor with a server URL, so a middle click
+opens the right page.
 
 ## Pages
 
 | Page | Since |
 |---|---|
 | Campaign plan (`/pcs/plan/`), both the plan and the assembly view; its delivery map follows the selection through the Snapper embed's `setHidden` hook (snapper-ai docs/INTEGRATION.md § 4) | 2026-09-10 |
-| What's new (`/help/whats-new/`), fixed to match all | 2026-10-30 |
+| What's new (`/help/whats-new/`), fixed to every ticked value (`match='all'`) | 2026-10-30 |
 
 Other pages switch as decided, one at a time, by replacing their facet
 construction with the calls above.
@@ -121,12 +144,13 @@ The other house filter, for the operations views: a selection narrows.
 `monitor_app/_narrowing_filter.html`; first used on the segfault catalog
 (`monitor_app/viewdir/pandamon.py`, `panda_segfaults`).
 
-The two filters answer different questions. The inclusive filter serves
-a view where the reader assembles the set to look at (the campaign
-plan): selections widen, every value keeps its full count. The
-narrowing filter serves a view where the reader asks what a slice looks
-like (the operations views): a selection narrows the rows to the
-intersection, and every bar re-counts within the selection. A facet's
+The two filters differ in form. The inclusive filter serves a view
+with many facets and long value lists where the reader assembles the
+set to look at (the campaign plan): a checklist per facet, several
+values of a facet at once, the selection as chips. The narrowing filter
+serves a view where the reader asks what a slice looks like (the
+operations views): every value on the page as a bar, one value per
+facet, and every bar re-counts within the selection. A facet's
 own bar counts within the other facets' selections, so its alternatives
 stay listed with the count each would give; the other bars count
 within the whole selection. Picking a queue on the catalog leaves the

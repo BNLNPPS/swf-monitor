@@ -1,51 +1,100 @@
 {% comment %}
 Inclusive filter (monitor_app/inclusive_filter.py, docs/INCLUSIVE_FILTER.md):
-every value listed with its count, selected values bold, the shown rows the
-union of the selections. Server-rendered from inclusive_filter =
-InclusiveFilter.context(...); from there the script below applies clicks in
-the browser: rows are tr[data-if] anywhere on the page, hidden with the
-swf-if-hidden class; elements with class swf-if-shown receive the shown
-count; the URL parameter is rewritten with replaceState; the swf-if-change
-event on document carries the new state to page scripts. The anchors keep
-server URLs, so a middle click or a page without script still works.
+one button per facet opening a checklist of its values with counts; ticked
+values of a facet are alternatives and facets narrow each other; the
+selection shows as removable chips beside the shown count. Server-rendered
+from inclusive_filter = InclusiveFilter.context(...); from there the script
+below applies clicks in the browser: rows are tr[data-if] anywhere on the
+page, hidden with the swf-if-hidden class; elements with class swf-if-shown
+receive the shown count; the URL parameter is rewritten with replaceState;
+the swf-if-change event on document carries the new state to page scripts.
+The anchors keep server URLs and the checklists are details elements, so a
+middle click or a page without script still works. With
+inclusive_filter.pin the count and the chips join the site's latched header.
 {% endcomment %}
 <style>
   .swf-if-hidden { display: none !important; }
-  .swf-if a.swf-if-on { font-weight: bold; text-decoration: underline; }
-  .swf-if .swf-if-box { display: inline-block; }
-  .swf-if .swf-if-box.swf-if-active { padding: .35em .8em; border-radius: .5em; border: 2px solid #d39e00; background-color: rgba(255, 193, 7, .12); }
   .swf-if-restriped > tbody > tr.swf-if-odd > * { --bs-table-accent-bg: var(--bs-table-striped-bg); color: var(--bs-table-striped-color); }
+  .swf-if { margin-bottom: .75rem; }
+  .swf-if-bar, .swf-if-views, .swf-if-summary, .swf-if-chips { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
+  .swf-if-views, .swf-if-summary { margin-top: .5rem; }
+  .swf-if-search { width: 16em; }
+  .swf-if-dd { position: relative; }
+  .swf-if-dd > summary { list-style: none; cursor: pointer; user-select: none; border: 1px solid #adb5bd; background: #fff; color: #212529; border-radius: 1rem; padding: .2rem .7rem; font-size: .875rem; white-space: nowrap; }
+  .swf-if-dd > summary::-webkit-details-marker { display: none; }
+  .swf-if-dd > summary::after { content: ""; display: inline-block; margin-left: .45em; vertical-align: .15em; border: .3em solid transparent; border-top-color: currentColor; border-bottom: 0; }
+  .swf-if-dd > summary:hover, .swf-if-dd[open] > summary { background: #f1f3f5; }
+  .swf-if-dd > summary:focus-visible, .swf-if-value:focus-visible, .swf-if-view:focus-visible, .swf-if-chip a:focus-visible { outline: 2px solid #0d6efd; outline-offset: 1px; }
+  .swf-if-dd.swf-if-dd-on > summary { border-color: #0d6efd; background: #e7f1ff; color: #0a58ca; font-weight: 600; }
+  .swf-if-n { display: none; min-width: 1.3em; margin-left: .35em; padding: 0 .35em; border-radius: 1em; background: #0d6efd; color: #fff; font-size: .75rem; font-weight: 600; text-align: center; }
+  .swf-if-dd-on .swf-if-n { display: inline-block; }
+  .swf-if-menu { position: absolute; top: calc(100% + .25rem); left: 0; z-index: 1020; min-width: 17rem; max-width: min(28rem, 90vw); padding: .5rem; background: #fff; border: 1px solid #ced4da; border-radius: .5rem; box-shadow: 0 .4rem 1rem rgba(0, 0, 0, .15); }
+  .swf-if-find { margin-bottom: .4rem; }
+  .swf-if-list { max-height: 17rem; overflow-y: auto; }
+  .swf-if-list a.swf-if-value { display: flex; align-items: center; gap: .5rem; padding: .2rem .35rem; border-radius: .25rem; font-size: .875rem; color: #212529; text-decoration: none; }
+  .swf-if-list a.swf-if-value:hover { background: #f1f3f5; }
+  .swf-if-tick { flex: none; width: 1em; height: 1em; border: 1px solid #6c757d; border-radius: .2em; background: #fff; }
+  .swf-if-on .swf-if-tick { border-color: #0d6efd; background: #0d6efd; box-shadow: inset 0 0 0 .14em #fff; }
+  @media (forced-colors: active) { .swf-if-on .swf-if-tick { forced-color-adjust: none; background: Highlight; } }
+  .swf-if-val { flex: 1; overflow-wrap: anywhere; }
+  .swf-if-count { color: #6c757d; font-variant-numeric: tabular-nums; }
+  .swf-if-list a.swf-if-zero { color: #6c757d; font-style: italic; }
+  .swf-if-zero .swf-if-tick { border-color: #ced4da; }
+  .swf-if-none { padding: .2rem .35rem; font-size: .875rem; color: #6c757d; }
+  .swf-if-foot { display: flex; justify-content: space-between; gap: 1rem; margin-top: .4rem; padding-top: .4rem; border-top: 1px solid #dee2e6; font-size: .8rem; color: #6c757d; }
+  .swf-if-label { color: #6c757d; font-size: .875rem; }
+  a.swf-if-view { border: 1px dashed #adb5bd; color: #495057; border-radius: 1rem; padding: .15rem .65rem; font-size: .8125rem; text-decoration: none; }
+  a.swf-if-view:hover { background: #f1f3f5; }
+  a.swf-if-view.swf-if-on { border-style: solid; border-color: #0d6efd; background: #e7f1ff; color: #0a58ca; }
+  .swf-if-summary { font-size: .875rem; color: #212529; }
+  .swf-if-chip { display: inline-flex; align-items: center; gap: .3rem; background: #e7f1ff; border: 1px solid #9ec5fe; color: #052c65; border-radius: 1rem; padding: .1rem .2rem .1rem .65rem; font-size: .8125rem; }
+  .swf-if-chip.swf-if-chip-frame { background: #fff3cd; border-color: #e0c97a; color: #533f03; }
+  .swf-if-chip a { color: inherit; text-decoration: none; line-height: 1; padding: .1rem .35rem; border-radius: 1rem; font-size: 1rem; }
+  .swf-if-chip a:hover { background: rgba(0, 0, 0, .12); }
+  .swf-if-summary a.swf-if-clear { font-size: .8125rem; }
+  .swf-if-empty { margin-top: .5rem; padding: .6rem .9rem; border: 1px dashed #adb5bd; border-radius: .4rem; color: #495057; max-width: 60ch; }
+  /* In the site's latched header: one line of constant height under the
+     menu bar, so a tick never moves the page; the chips scroll sideways. */
+  .swf-if-summary.swf-if-pinned { margin: 0; padding: 0 .75rem; height: 2.4rem; flex-wrap: nowrap; background: var(--bs-body-bg, #fff); border-bottom: 1px solid #dee2e6; }
+  .swf-if-pinned > * { flex: none; }
+  .swf-if-pinned > .swf-if-chips { flex: 1 1 0; min-width: 0; height: 100%; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+  .swf-if-pinned .swf-if-chip { flex: none; white-space: nowrap; }
 </style>
-<div class="card mb-3 swf-if" data-if-param="{{ inclusive_filter.param }}" data-if-narrow-param="{{ inclusive_filter.narrow_param }}" data-if-search-param="{{ inclusive_filter.search_param }}" data-if-match-param="{{ inclusive_filter.match_param }}" data-if-match="{{ inclusive_filter.match }}"{% if inclusive_filter.match_fixed %} data-if-match-fixed="1"{% endif %} data-if-noun="{{ inclusive_filter.noun }}" data-if-legacy="{{ inclusive_filter.legacy_json }}" data-if-selections="{{ inclusive_filter.selections_json }}" data-if-narrow="{{ inclusive_filter.narrow_json }}">
-    <div class="card-body">
-        {% if not inclusive_filter.match_fixed %}<div class="mb-2"><strong>Match:</strong>
-            <a href="{{ inclusive_filter.match_any_url }}" data-if-match-mode="any" class="ms-1 me-1{% if inclusive_filter.match == 'any' %} swf-if-on{% endif %}">any</a>|<a href="{{ inclusive_filter.match_all_url }}" data-if-match-mode="all" class="ms-1 me-3{% if inclusive_filter.match == 'all' %} swf-if-on{% endif %}">all</a>
-            <span><strong>Match any:</strong> each selection adds the {{ inclusive_filter.noun }} that carry it. <strong>Match all:</strong> only {{ inclusive_filter.noun }} carrying every selection are shown.</span>
-        </div>{% endif %}
-        <div class="mb-2 d-flex align-items-center gap-2">
-            <strong>Search:</strong>
-            <input type="search" class="form-control form-control-sm swf-if-search" style="max-width: 24em;" value="{{ inclusive_filter.search }}" placeholder="text in any column" title="Rows whose text contains this, in any column; applies together with the selections below">
-        </div>
+<noscript><style>.swf-if-search, .swf-if-find { display: none; }</style></noscript>
+<div class="swf-if" data-if-param="{{ inclusive_filter.param }}" data-if-narrow-param="{{ inclusive_filter.narrow_param }}" data-if-search-param="{{ inclusive_filter.search_param }}" data-if-match-param="{{ inclusive_filter.match_param }}" data-if-every="{% if inclusive_filter.every %}1{% else %}0{% endif %}" data-if-pin="{% if inclusive_filter.pin %}1{% else %}0{% endif %}" data-if-noun="{{ inclusive_filter.noun }}" data-if-legacy="{{ inclusive_filter.legacy_json }}" data-if-selections="{{ inclusive_filter.selections_json }}" data-if-narrow="{{ inclusive_filter.narrow_json }}">
+    <div class="swf-if-bar">
+        <input type="search" class="form-control form-control-sm swf-if-search" value="{{ inclusive_filter.search }}" placeholder="Search any column" aria-label="Search any column" title="Rows whose text contains this, in any column; applies together with the selections">
         {% for label, f in inclusive_filter.facet_rows %}
-        <div data-if-label="{{ label }}"><strong>{{ label }}:</strong>
-            <a href="{{ f.all_url }}" data-if-all="{{ f.key }}" class="me-2{% if f.all_active %} swf-if-on{% endif %}">All</a>
-            {% for item in f.items %}
-            <a href="{{ item.url }}" class="me-2 swf-if-value{% if item.active %} swf-if-on{% endif %}" data-if-key="{{ f.key }}" data-if-value="{{ item.raw }}" data-if-display="{{ item.value }}" title="{% if item.active %}Selected: click to remove{% else %}Click to select{% endif %}">{{ item.value }} ({{ item.count }})</a>
-            {% endfor %}
-        </div>
+        <details class="swf-if-dd{% if f.selected %} swf-if-dd-on{% endif %}" name="swf-if-{{ inclusive_filter.param }}" data-if-label="{{ label }}" data-if-facet="{{ f.key }}">
+            <summary>{{ label }}<span class="swf-if-n">{{ f.selected }}</span></summary>
+            <div class="swf-if-menu">
+                {% if f.find %}<input type="search" class="form-control form-control-sm swf-if-find" autocomplete="off" placeholder="Find in {{ label }}" aria-label="Find in {{ label }}">{% endif %}
+                <div class="swf-if-list" role="group" aria-label="{{ label }}">
+                    {% for item in f.items %}
+                    <a href="{{ item.url }}" class="swf-if-value{% if item.active %} swf-if-on{% endif %}{% if not item.count and not item.active %} swf-if-zero{% endif %}" role="checkbox" aria-checked="{% if item.active %}true{% else %}false{% endif %}" data-if-key="{{ f.key }}" data-if-value="{{ item.raw }}" data-if-display="{{ item.value }}"><span class="swf-if-tick"></span><span class="swf-if-val">{{ item.value }}</span><span class="swf-if-count">{{ item.count }}</span></a>
+                    {% endfor %}
+                    <div class="swf-if-none d-none">Nothing found</div>
+                </div>
+                <div class="swf-if-foot">
+                    <span>{% if inclusive_filter.every %}Only {{ inclusive_filter.noun }} carrying every ticked value are shown{% else %}Ticked values are alternatives{% endif %}</span>
+                    <a href="{{ f.all_url }}" data-if-all="{{ f.key }}">Clear</a>
+                </div>
+            </div>
+        </details>
         {% endfor %}
-        <div class="mt-2 swf-if-box{% if inclusive_filter.active %} swf-if-active{% endif %}">
-            <span class="swf-if-statement">
-            {% if inclusive_filter.active %}
-            {% if inclusive_filter.narrow_filters %}<strong>Showing {{ inclusive_filter.noun }} within</strong> {% for label, value in inclusive_filter.narrow_filters %}<span class="me-2">{{ label }}: <strong>{{ value }}</strong></span>{% endfor %}{% if inclusive_filter.union_filters %}<span class="me-2">matching {{ inclusive_filter.match }} of:</span>{% endif %}{% else %}<strong>Showing {{ inclusive_filter.noun }} matching {{ inclusive_filter.match }} of:</strong>{% endif %}
-            {% for label, value in inclusive_filter.union_filters %}<span class="me-2">{{ label }}: <strong>{{ value }}</strong></span>{% endfor %}
-            <a href="{{ inclusive_filter.clear_url }}" data-if-clear class="btn btn-link btn-sm p-0 ms-2">clear all</a>
-            {% else %}
-            <strong>Filters:</strong> none selected, all {{ inclusive_filter.noun }} shown. Click a value to select it.
-            {% endif %}
-            </span>
-        </div>
     </div>
+    {% if inclusive_filter.views %}
+    <div class="swf-if-views">
+        <span class="swf-if-label">Views:</span>
+        {% for v in inclusive_filter.views %}<a href="{{ v.url }}" class="swf-if-view{% if v.active %} swf-if-on{% endif %}" data-if-view="{{ v.pairs_json }}"{% if v.active %} aria-current="true"{% endif %}{% if v.title %} title="{{ v.title }}"{% endif %}>{{ v.label }}</a>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="swf-if-summary">
+        <span role="status"><strong class="swf-if-shown">{{ inclusive_filter.shown }}</strong> of <strong>{{ inclusive_filter.total }}</strong> {{ inclusive_filter.noun }}</span>
+        <a href="{{ inclusive_filter.clear_url }}" data-if-clear class="swf-if-clear{% if not inclusive_filter.active and not inclusive_filter.search %} d-none{% endif %}">Clear all</a>
+        <span class="swf-if-chips" role="group" aria-label="Filters in force">{% for c in inclusive_filter.chips %}<span class="swf-if-chip{% if c.frame %} swf-if-chip-frame{% endif %}"{% if c.frame %} title="From the link that opened this page"{% endif %}>{{ c.label }}: {{ c.value }}<a href="{{ c.url }}" data-if-drop="{{ c.key }}" data-if-drop-value="{{ c.raw }}"{% if c.frame %} data-if-drop-frame="1"{% endif %} aria-label="Remove {{ c.label }} {{ c.value }}">&times;</a></span>{% endfor %}</span>
+    </div>
+    <div class="swf-if-empty{% if inclusive_filter.shown or not inclusive_filter.total %} d-none{% endif %}">No {{ inclusive_filter.noun }} match these filters. <a href="{{ inclusive_filter.clear_url }}" data-if-clear>Clear all filters</a></div>
 </div>
 <script>
 (function () {
@@ -64,64 +113,105 @@ server URLs, so a middle click or a page without script still works.
   const SEARCH_PARAM = root.dataset.ifSearchParam || 'q';
   const NARROW_PARAM = root.dataset.ifNarrowParam || 'n';
   const MATCH_PARAM = root.dataset.ifMatchParam || 'match';
-  const NOUN = root.dataset.ifNoun || 'rows';
-  // any: a row shows when it carries any selection; all: every selection.
-  let match = root.dataset.ifMatch === 'all' ? 'all' : 'any';
-  // A page with one mode fixes it: no Match control, no match parameter.
-  const MATCH_FIXED = root.dataset.ifMatchFixed === '1';
+  // every: a row shows only when it carries every ticked value; else
+  // ticked values of a facet are alternatives and facets narrow each other.
+  const EVERY = root.dataset.ifEvery === '1';
   const LEGACY = JSON.parse(root.dataset.ifLegacy || '[]');
   let selections = JSON.parse(root.dataset.ifSelections || '[]');
   // The frame a link opened the page with: pairs every row must carry.
   let narrow = JSON.parse(root.dataset.ifNarrow || '[]');
   const searchEl = root.querySelector('.swf-if-search');
-  let search = searchEl ? searchEl.value.trim().toLowerCase() : '';
+  // The search as typed; matched without regard to case.
+  let search = searchEl ? searchEl.value.trim() : '';
+  const summary = root.querySelector('.swf-if-summary');
+  const chipsEl = summary.querySelector('.swf-if-chips');
+  const emptyEl = root.querySelector('.swf-if-empty');
+  const clearEls = root.querySelectorAll('[data-if-clear]');
   const rows = Array.from(document.querySelectorAll('tr[data-if]'));
   const rowValues = rows.map(function (tr) {
     try { return JSON.parse(tr.dataset.if || '{}'); } catch (e) { return {}; }
   });
-  // Each row's text, for the search: every column, as the reader sees it.
-  const rowText = rows.map(function (tr) {
-    return tr.textContent.replace(/\s+/g, ' ').toLowerCase();
-  });
-
-  // The two quote characters are built from their codes so the template
-  // lint, which counts quotes per line, stays quiet.
-  const DQ = String.fromCharCode(34), SQ = String.fromCharCode(39);
-  const ESC = {'&': '&amp;', '<': '&lt;', '>': '&gt;'};
-  ESC[DQ] = '&quot;';
-  ESC[SQ] = '&#39;';
-  const ESC_RE = new RegExp('[&<>' + DQ + SQ + ']', 'g');
-  function esc(s) {
-    return String(s).replace(ESC_RE, function (c) { return ESC[c]; });
+  // Each row's text, for the search: every column as the reader sees it,
+  // without the choices a select offers. Read anew when the search
+  // changes, since a page may edit its rows in place.
+  let rowText = [];
+  let textOf = null;
+  function readText() {
+    if (!search || textOf === search) return;
+    textOf = search;
+    rowText = rows.map(function (tr) {
+      let el = tr;
+      if (tr.querySelector('select')) {
+        el = tr.cloneNode(true);
+        el.querySelectorAll('select').forEach(function (sel) { sel.remove(); });
+      }
+      return el.textContent.replace(/\s+/g, ' ').toLowerCase();
+    });
   }
+  // The facets, from the checklists: key, label, and each value's anchor.
+  const facets = Array.from(root.querySelectorAll('.swf-if-dd')).map(function (dd) {
+    return {
+      key: dd.dataset.ifFacet, label: dd.dataset.ifLabel, dd: dd,
+      badge: dd.querySelector('.swf-if-n'),
+      items: Array.from(dd.querySelectorAll('.swf-if-value')).map(function (a) {
+        return {a: a, value: a.dataset.ifValue, display: a.dataset.ifDisplay,
+                count: a.querySelector('.swf-if-count')};
+      }),
+    };
+  });
+  // Maps keyed by what a link may name carry no inherited members.
+  const facetOf = Object.create(null);
+  facets.forEach(function (f) { facetOf[f.key] = f; });
+
   function has(key, value) {
     return selections.some(function (p) { return p[0] === key && p[1] === value; });
+  }
+  function without(list, key, value) {
+    return list.filter(function (p) { return !(p[0] === key && p[1] === value); });
   }
   function encode(sel) {
     return sel.map(function (p) { return p[0] + ':' + p[1]; }).join('|');
   }
-  function urlFor(sel, m) {
-    const mode = m || match;
+  function carriedBy(values, key) {
+    return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : [];
+  }
+  function urlFor(sel, frame, text) {
+    const nar = frame || narrow;
+    const q = text === undefined ? search : text;
     const url = new URL(window.location.href);
     LEGACY.forEach(function (k) { url.searchParams.delete(k); });
     url.searchParams.delete(PARAM);
     url.searchParams.delete(SEARCH_PARAM);
     url.searchParams.delete(NARROW_PARAM);
     url.searchParams.delete(MATCH_PARAM);
-    if (narrow.length) url.searchParams.set(NARROW_PARAM, encode(narrow));
+    if (nar.length) url.searchParams.set(NARROW_PARAM, encode(nar));
     if (sel.length) url.searchParams.set(PARAM, encode(sel));
-    if (mode === 'all' && !MATCH_FIXED) url.searchParams.set(MATCH_PARAM, 'all');
-    if (search) url.searchParams.set(SEARCH_PARAM, search);
+    if (q) url.searchParams.set(SEARCH_PARAM, q);
     return url;
   }
-  function matches(values, i) {
-    if (search && rowText[i].indexOf(search) < 0) return false;
+  // The ticked values per facet. A key that names no facet of the page
+  // is kept, and no row meets it: the filter is stated, so it must hold.
+  function wanted() {
+    const out = Object.create(null);
+    selections.forEach(function (p) {
+      (out[p[0]] = out[p[0]] || []).push(p[1]);
+    });
+    return out;
+  }
+  // Whether the row is within the frame and the search, and the facets
+  // whose selection it does not meet (null: outside frame or search).
+  function failing(values, i, want) {
+    if (search && rowText[i].indexOf(search.toLowerCase()) < 0) return null;
     for (let k = 0; k < narrow.length; k++) {
-      if ((values[narrow[k][0]] || []).indexOf(narrow[k][1]) < 0) return false;
+      if (carriedBy(values, narrow[k][0]).indexOf(narrow[k][1]) < 0) return null;
     }
-    if (!selections.length) return true;
-    const carries = function (p) { return (values[p[0]] || []).indexOf(p[1]) >= 0; };
-    return match === 'all' ? selections.every(carries) : selections.some(carries);
+    const out = [];
+    Object.keys(want).forEach(function (key) {
+      const carried = carriedBy(values, key);
+      const carries = function (v) { return carried.indexOf(v) >= 0; };
+      if (EVERY ? !want[key].every(carries) : !want[key].some(carries)) out.push(key);
+    });
+    return out;
   }
   function restripe() {
     const tables = new Set();
@@ -139,107 +229,160 @@ server URLs, so a middle click or a page without script still works.
       });
     });
   }
+  // Show and hide the rows, and count: each value's count is the rows it
+  // would give with the frame, the search and the other facets'
+  // selections in force (under every: the rows now shown that carry it).
   function applyRows() {
+    readText();
+    const want = wanted();
+    const counts = Object.create(null);
+    facets.forEach(function (f) { counts[f.key] = Object.create(null); });
     let shown = 0;
     rows.forEach(function (tr, i) {
-      const on = matches(rowValues[i], i);
+      const fail = failing(rowValues[i], i, want);
+      const on = fail !== null && fail.length === 0;
       tr.classList.toggle('swf-if-hidden', !on);
       if (on) shown++;
+      if (fail === null) return;
+      facets.forEach(function (f) {
+        if (fail.length && (EVERY || fail.length > 1 || fail[0] !== f.key)) return;
+        carriedBy(rowValues[i], f.key).forEach(function (v) {
+          counts[f.key][v] = (counts[f.key][v] || 0) + 1;
+        });
+      });
+    });
+    facets.forEach(function (f) {
+      f.items.forEach(function (it) {
+        const n = counts[f.key][it.value] || 0;
+        it.count.textContent = n;
+        it.a.classList.toggle('swf-if-zero', n === 0 && !has(f.key, it.value));
+      });
     });
     document.querySelectorAll('.swf-if-shown').forEach(function (el) { el.textContent = shown; });
+    if (emptyEl) emptyEl.classList.toggle('d-none', shown > 0 || rows.length === 0);
     restripe();
     return shown;
   }
+  function chip(label, value, frame, href, drop) {
+    const span = document.createElement('span');
+    span.className = 'swf-if-chip' + (frame ? ' swf-if-chip-frame' : '');
+    if (frame) span.title = 'From the link that opened this page';
+    span.appendChild(document.createTextNode(label + ': ' + value));
+    const x = document.createElement('a');
+    x.href = href;
+    x.textContent = '\u00d7';
+    x.setAttribute('aria-label', 'Remove ' + label + ' ' + value);
+    Object.keys(drop).forEach(function (k) { x.dataset[k] = drop[k]; });
+    span.appendChild(x);
+    return span;
+  }
+  function shownName(key, value) {
+    const f = facetOf[key];
+    const it = f ? f.items.find(function (i) { return i.value === value; }) : null;
+    return [f ? f.label : key, it ? it.display : value];
+  }
+  function sameSet(a, b) {
+    return a.length === b.length && a.every(function (p) {
+      return b.some(function (q) { return q[0] === p[0] && q[1] === p[1]; });
+    });
+  }
   function paint() {
-    root.querySelectorAll('.swf-if-value').forEach(function (a) {
-      const key = a.dataset.ifKey, value = a.dataset.ifValue;
-      const on = has(key, value);
-      a.classList.toggle('swf-if-on', on);
-      a.title = on ? 'Selected: click to remove' : 'Click to select';
-      const next = on ? selections.filter(function (p) { return !(p[0] === key && p[1] === value); })
-                      : selections.concat([[key, value]]);
-      a.href = urlFor(next).toString();
-    });
-    root.querySelectorAll('[data-if-all]').forEach(function (a) {
-      const key = a.dataset.ifAll;
-      const rest = selections.filter(function (p) { return p[0] !== key; });
-      a.classList.toggle('swf-if-on', rest.length === selections.length);
-      a.href = urlFor(rest).toString();
-    });
-    root.querySelectorAll('[data-if-match-mode]').forEach(function (a) {
-      a.classList.toggle('swf-if-on', a.dataset.ifMatchMode === match);
-      a.href = urlFor(selections, a.dataset.ifMatchMode).toString();
-    });
-    const box = root.querySelector('.swf-if-box');
-    const statement = root.querySelector('.swf-if-statement');
-    box.classList.toggle('swf-if-active', selections.length > 0 || narrow.length > 0 || !!search);
-    if (!selections.length && !narrow.length && !search) {
-      statement.innerHTML = '<strong>Filters:</strong> none selected, all '
-        + esc(NOUN) + ' shown. Click a value to select it.';
-      return;
-    }
-    let html = '';
-    if (narrow.length) {
-      html += '<strong>Showing ' + esc(NOUN) + ' within</strong> ';
-      narrow.forEach(function (p) {
-        const a = root.querySelector('.swf-if-value[data-if-key="' + CSS.escape(p[0])
-                                     + '"][data-if-value="' + CSS.escape(p[1]) + '"]');
-        const holder = a ? a.closest('[data-if-label]') : null;
-        html += '<span class="me-2">' + esc(holder ? holder.dataset.ifLabel : p[0]) + ': <strong>'
-              + esc(a ? a.dataset.ifDisplay : p[1]) + '</strong></span>';
+    facets.forEach(function (f) {
+      let n = 0;
+      f.items.forEach(function (it) {
+        const on = has(f.key, it.value);
+        if (on) n++;
+        it.a.classList.toggle('swf-if-on', on);
+        it.a.setAttribute('aria-checked', on ? 'true' : 'false');
+        it.a.href = urlFor(on ? without(selections, f.key, it.value)
+                              : selections.concat([[f.key, it.value]])).toString();
       });
-      html += selections.length ? '<span class="me-2">matching ' + match + ' of:</span>' : '';
-    } else {
-      html += selections.length ? '<strong>Showing ' + esc(NOUN) + ' matching ' + match + ' of:</strong> '
-                                : '<strong>Showing ' + esc(NOUN) + '</strong> ';
-    }
-    if (search) {
-      html += '<span class="me-2">containing <strong>' + esc(search) + '</strong></span>'
-            + (selections.length ? '<span class="me-2">and ' + match + ' of:</span>' : '');
-    }
-    selections.forEach(function (p) {
-      const a = root.querySelector('.swf-if-value[data-if-key="' + CSS.escape(p[0])
-                                   + '"][data-if-value="' + CSS.escape(p[1]) + '"]');
-      const holder = a ? a.closest('[data-if-label]') : null;
-      const label = holder ? holder.dataset.ifLabel : p[0];
-      const shown = a ? a.dataset.ifDisplay : p[1];
-      html += '<span class="me-2">' + esc(label) + ': <strong>' + esc(shown) + '</strong></span>';
+      f.dd.classList.toggle('swf-if-dd-on', n > 0);
+      f.badge.textContent = n;
+      const all = f.dd.querySelector('[data-if-all]');
+      if (all) all.href = urlFor(selections.filter(function (p) { return p[0] !== f.key; })).toString();
     });
-    html += '<a href="' + esc(urlFor([]).toString()) + '" data-if-clear class="btn btn-link btn-sm p-0 ms-2">clear all</a>';
-    statement.innerHTML = html;
+    chipsEl.textContent = '';
+    narrow.forEach(function (p) {
+      const name = shownName(p[0], p[1]);
+      chipsEl.appendChild(chip(name[0], name[1], true, urlFor(selections, without(narrow, p[0], p[1])).toString(),
+                               {ifDrop: p[0], ifDropValue: p[1], ifDropFrame: '1'}));
+    });
+    selections.forEach(function (p) {
+      const name = shownName(p[0], p[1]);
+      chipsEl.appendChild(chip(name[0], name[1], false, urlFor(without(selections, p[0], p[1])).toString(),
+                               {ifDrop: p[0], ifDropValue: p[1]}));
+    });
+    if (search) {
+      chipsEl.appendChild(chip('Search', search, false, urlFor(selections, narrow, '').toString(),
+                               {ifDropSearch: '1'}));
+    }
+    const active = selections.length > 0 || narrow.length > 0 || !!search;
+    clearEls.forEach(function (a) { a.href = urlFor([], [], '').toString(); });
+    summary.querySelectorAll('.swf-if-clear').forEach(function (a) { a.classList.toggle('d-none', !active); });
+    root.querySelectorAll('.swf-if-view').forEach(function (a) {
+      const pairs = JSON.parse(a.dataset.ifView || '[]');
+      const on = !narrow.length && sameSet(pairs, selections);
+      a.classList.toggle('swf-if-on', on);
+      if (on) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+      a.href = urlFor(on ? [] : pairs, []).toString();
+    });
   }
   function update() {
+    // Removing a chip or clearing all takes the focused link away: focus
+    // goes to the chip now in its place, else Clear all, else the search.
+    const held = summary.contains(document.activeElement) ? document.activeElement : null;
+    const at = held ? Array.from(chipsEl.querySelectorAll('a')).indexOf(held) : -1;
+    const before = chipsEl.children.length;
     paint();
+    // A new chip is the last one: bring it into view in the pinned line.
+    if (chipsEl.children.length > before) chipsEl.scrollLeft = chipsEl.scrollWidth;
+    if (held && (!held.isConnected || held.classList.contains('d-none'))) {
+      const links = chipsEl.querySelectorAll('a');
+      const next = links.length ? links[Math.min(Math.max(at, 0), links.length - 1)] : searchEl;
+      if (next) next.focus({preventScroll: true});
+    }
     const shown = applyRows();
     history.replaceState(null, '', urlFor(selections));
     document.dispatchEvent(new CustomEvent('swf-if-change', {detail: {
       selections: selections.map(function (p) { return p.slice(); }),
       query: [narrow.length ? NARROW_PARAM + '=' + encodeURIComponent(encode(narrow)) : '',
-              selections.length ? PARAM + '=' + encodeURIComponent(encode(selections)) : '',
-              selections.length && match === 'all' && !MATCH_FIXED ? MATCH_PARAM + '=all' : '']
+              selections.length ? PARAM + '=' + encodeURIComponent(encode(selections)) : '']
              .filter(Boolean).join('&'),
       shown: shown,
     }}));
   }
-  root.addEventListener('click', function (ev) {
+  function onClick(ev) {
     const a = ev.target.closest('a');
     if (!a || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    if (a.dataset.ifMatchMode !== undefined) {
-      ev.preventDefault();
-      match = a.dataset.ifMatchMode === 'all' ? 'all' : 'any';
-      update();
-    } else if (a.classList.contains('swf-if-value')) {
+    if (a.classList.contains('swf-if-value')) {
       ev.preventDefault();
       const key = a.dataset.ifKey, value = a.dataset.ifValue;
-      if (has(key, value)) {
-        selections = selections.filter(function (p) { return !(p[0] === key && p[1] === value); });
-      } else {
-        selections.push([key, value]);
-      }
+      if (has(key, value)) selections = without(selections, key, value);
+      else selections.push([key, value]);
       update();
     } else if (a.dataset.ifAll !== undefined) {
       ev.preventDefault();
       selections = selections.filter(function (p) { return p[0] !== a.dataset.ifAll; });
+      update();
+    } else if (a.dataset.ifDropSearch !== undefined) {
+      ev.preventDefault();
+      search = '';
+      if (searchEl) searchEl.value = '';
+      update();
+    } else if (a.dataset.ifDrop !== undefined) {
+      ev.preventDefault();
+      if (a.dataset.ifDropFrame !== undefined) narrow = without(narrow, a.dataset.ifDrop, a.dataset.ifDropValue);
+      else selections = without(selections, a.dataset.ifDrop, a.dataset.ifDropValue);
+      update();
+    } else if (a.dataset.ifView !== undefined) {
+      ev.preventDefault();
+      const pairs = JSON.parse(a.dataset.ifView || '[]');
+      // A view is a whole selection: it replaces what is ticked and
+      // drops the frame; a click on the view in force clears it.
+      selections = !narrow.length && sameSet(pairs, selections) ? [] : pairs.map(function (p) { return p.slice(); });
+      narrow = [];
       update();
     } else if (a.dataset.ifClear !== undefined) {
       ev.preventDefault();
@@ -249,12 +392,99 @@ server URLs, so a middle click or a page without script still works.
       if (searchEl) searchEl.value = '';
       update();
     }
+  }
+  root.addEventListener('click', onClick);
+  // A value is ticked with the space bar as well as with Enter.
+  root.addEventListener('keydown', function (ev) {
+    if (ev.key === ' ' && ev.target.classList && ev.target.classList.contains('swf-if-value')) {
+      ev.preventDefault();
+      ev.target.click();
+    }
   });
   if (searchEl) {
+    let timer = null;
     searchEl.addEventListener('input', function () {
-      search = searchEl.value.trim().toLowerCase();
-      update();
+      clearTimeout(timer);
+      timer = setTimeout(function () {
+        search = searchEl.value.trim();
+        update();
+      }, 120);
     });
+  }
+  // The checklists: one open at a time; a click elsewhere or Escape
+  // closes; a panel that would leave the window opens leftwards; the
+  // find box narrows the list.
+  facets.forEach(function (f) {
+    const menu = f.dd.querySelector('.swf-if-menu');
+    const find = f.dd.querySelector('.swf-if-find');
+    const none = f.dd.querySelector('.swf-if-none');
+    let narrowList = null;
+    f.dd.addEventListener('toggle', function () {
+      if (!f.dd.open) return;
+      facets.forEach(function (g) { if (g !== f) g.dd.open = false; });
+      // Within the window: shifted left as far as it overhangs, never
+      // past the left edge.
+      menu.style.left = '0px';
+      const box = menu.getBoundingClientRect();
+      const over = box.right - (document.documentElement.clientWidth - 8);
+      if (over > 0) menu.style.left = -Math.min(over, Math.max(0, box.left - 8)) + 'px';
+      if (box.bottom > window.innerHeight && menu.scrollIntoView) menu.scrollIntoView({block: 'nearest'});
+      // Each opening starts from the whole list. The find box takes the
+      // focus except on touch, where that would raise the keyboard.
+      if (narrowList) {
+        find.value = '';
+        narrowList();
+        if (!window.matchMedia || window.matchMedia('(pointer: fine)').matches) find.focus();
+      }
+    });
+    f.dd.addEventListener('focusout', function (ev) {
+      // Tab has left the checklist: it closes behind the reader.
+      if (ev.relatedTarget && !f.dd.contains(ev.relatedTarget)) f.dd.open = false;
+    });
+    if (find) {
+      narrowList = function () {
+        const q = find.value.trim().toLowerCase();
+        let left = 0;
+        f.items.forEach(function (it) {
+          const hit = !q || it.display.toLowerCase().indexOf(q) >= 0;
+          it.a.classList.toggle('d-none', !hit);
+          if (hit) left++;
+        });
+        if (none) none.classList.toggle('d-none', left > 0);
+      };
+      find.addEventListener('input', narrowList);
+    }
+  });
+  document.addEventListener('click', function (ev) {
+    facets.forEach(function (f) { if (f.dd.open && !f.dd.contains(ev.target)) f.dd.open = false; });
+  });
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Escape') return;
+    facets.forEach(function (f) {
+      if (!f.dd.open) return;
+      f.dd.open = false;
+      f.dd.querySelector('summary').focus();
+    });
+  });
+  // Pinned: the count and the chips join the site's latched header, so
+  // the selection stays in view while the rows scroll. base.html reads
+  // that header's height on resize for the column-header latch and the
+  // wide-table frame, so each change of height is announced as one.
+  const siteHeader = root.dataset.ifPin === '1' ? document.querySelector('.sticky-header') : null;
+  if (siteHeader) {
+    siteHeader.appendChild(summary);
+    summary.classList.add('swf-if-pinned');
+    summary.addEventListener('click', onClick);
+    const announce = function () { window.dispatchEvent(new Event('resize')); };
+    announce();
+    if (window.ResizeObserver) {
+      let lastHeight = summary.offsetHeight;
+      new ResizeObserver(function () {
+        if (summary.offsetHeight === lastHeight) return;
+        lastHeight = summary.offsetHeight;
+        announce();
+      }).observe(summary);
+    }
   }
   // A sort moves the row nodes, so the stripes are laid again after it.
   if (window.jQuery) { window.jQuery(document).on('draw.dt', restripe); }

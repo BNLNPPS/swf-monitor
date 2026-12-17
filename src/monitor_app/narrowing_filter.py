@@ -10,8 +10,8 @@ give, and the other bars count within the full selection, which is the
 question an operations view asks: what does this slice look like.
 
 The inclusive filter (``inclusive_filter.py``) is the other house
-filter, for views where selections widen and every value keeps its
-full count. docs/INCLUSIVE_FILTER.md § The narrowing filter.
+filter, for views with many facets and long value lists: a checklist
+per facet, several values of a facet at once. docs/INCLUSIVE_FILTER.md § The narrowing filter.
 
 Usage::
 
