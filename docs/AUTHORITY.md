@@ -103,7 +103,10 @@ render only for accounts that may set priority. `POST
 applied one, sets a target and a priority, so `POST
 /ai/api/proposals/decide/` and `/ai/api/proposals/undo/` refuse such a
 person with `PLAN_APPROVAL_REFUSAL` when the selection holds one
-(`ai.services.selects_campaign_plan`). All three use the priority
+(`ai.services.selects_campaign_plan`). Denying a campaign-plan proposal,
+or undoing its denial, decides the row as much (a denied row gets no
+edition when the campaign is populated), and the same two endpoints
+refuse such a person with `PLAN_DENIAL_REFUSAL`. All three use the priority
 endpoints' check (`pcs.api_views._priority_refusal`), so machinery on a
 token, such as the derived-target script, is unaffected.
 
