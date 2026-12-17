@@ -353,8 +353,8 @@
         });
     }
 
-    window.swfAlarmsRestoreVersion = function(n) {
-        if (!confirm('Load v' + n + ' into the editor? Unsaved changes will be lost.')) return;
+    window.swfAlarmsRestoreVersion = async function(n) {
+        if (!(await swfDialog.confirm('Load v' + n + ' into the editor? Unsaved changes will be lost.'))) return;
         fetch(VERSION_URL + n + '/')
             .then(function(r) { return r.json(); })
             .then(function(j) {
@@ -430,11 +430,11 @@
           });
     });
 
-    window.swfAlarmsRestoreLocal = function() {
+    window.swfAlarmsRestoreLocal = async function() {
         try {
             var local = JSON.parse(localStorage.getItem(LOCAL_KEY));
             if (!local) return;
-            if (!confirm('Restore from local browser backup? Unsaved server state will be overwritten on save.')) return;
+            if (!(await swfDialog.confirm('Restore from local browser backup? Unsaved server state will be overwritten on save.'))) return;
             titleInput.value = local.title || '';
             if (local.enabled !== undefined)  enabledInput.checked = !!local.enabled;
             if (local.renotification_window_hours !== undefined)

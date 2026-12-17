@@ -96,7 +96,7 @@
         window.location.reload();
       } catch (err) {
         btn.disabled = false;
-        alert('Comment failed: ' + err.message);
+        await swfDialog.alert('Comment failed: ' + err.message);
       }
     });
   });

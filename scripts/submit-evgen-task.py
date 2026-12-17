@@ -1078,6 +1078,19 @@ def main():
                      'production Event Service spec')
                 return 2
             spec['skipScout'] = True
+        elif int(t.get('jobs') or 1) > 1 and len(spec['csvRows']) > 1:
+            # A trial larger than one job runs as a task: PCS chose the
+            # manifest rows that hold its events, each row one job at its
+            # own count, the last cut to the remainder (swf-epicprod
+            # pcs.commands.trial_rows), so the dispatcher is given no
+            # TRIAL_EVENTS to override them with. Its jobs retry as
+            # production's do (docs/PCS.md, Trials).
+            spec['exec'] = (
+                f"TRIAL_OUTPUT_ROOT={args.trial_root} "
+                f"TRIAL_LIFETIME_S={lifetime_s} "
+                f"python3 evgen_job_dispatcher.py %RNDM=0 {spec['csvBase']}"
+            )
+            spec.update(nJobs=len(spec['csvRows']), skipScout=True)
         else:
             spec['csvRows'] = list(spec['csvRows'])[:1]
             spec['exec'] = (
@@ -1094,6 +1107,7 @@ def main():
             spec['site'] = args.trial_queue
         _log(f"trial {spec['outDS']} on {spec.get('site') or '(brokered)'}: "
              f"{args.trial_events} events"
+             + (f" in {spec['nJobs']} jobs" if int(spec.get('nJobs') or 1) > 1 else "")
              + (" (Event Service)" if spec.get('event_service') else "")
              + f", outputs under epic:/{args.trial_root}, lifetime {args.trial_lifetime_days}d")
     # Recheck the final destination in the credentialed doer: a request

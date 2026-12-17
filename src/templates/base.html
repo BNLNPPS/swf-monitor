@@ -65,6 +65,232 @@
             onReturn: function(fn) { returnHandlers.push(fn); }
         };
     })();
+
+    /* The one dialog for every page, drawn in the page: swfDialog.alert,
+       .confirm, .prompt and .form, each returning a Promise. The browser's
+       own alert, confirm and prompt are never used (Torre Wenaus,
+       2026-12-08: "absolutely no browser popups anywhere ever"). Calls made
+       while a dialog is open wait their turn. Defined here, ahead of the
+       content block; the dialog itself is built on first use.
+
+         await swfDialog.alert('Saved.')                      -> true
+         await swfDialog.confirm('Delete it?', {ok: 'Delete', danger: true})
+                                                              -> true | false
+         await swfDialog.prompt('Reason:', '')                -> text | null
+         await swfDialog.form({title, message, ok, fields: [
+             {name, label, value, type: 'text'|'number'|'textarea',
+              placeholder, help, required, min}],
+           validate: values => '' or an error to show})      -> values | null
+    */
+    window.swfDialog = (function() {
+        // active: the open dialog's submit and cancel, null once answered.
+        var el = null, modal = null, active = null, queue = Promise.resolve();
+        function build() {
+            el = document.createElement('div');
+            el.className = 'modal fade swf-dialog';
+            el.tabIndex = -1;
+            el.setAttribute('aria-modal', 'true');
+            el.setAttribute('role', 'dialog');
+            el.innerHTML =
+                '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+                '<form novalidate>' +
+                '<div class="modal-header"><h5 class="modal-title" id="swf-dialog-title" style="overflow-wrap:anywhere;"></h5></div>' +
+                '<div class="modal-body">' +
+                '<div class="swf-dialog-message" id="swf-dialog-message" style="white-space:pre-line;"></div>' +
+                '<div class="swf-dialog-fields"></div>' +
+                '<div class="swf-dialog-error text-danger fw-semibold mt-2" style="display:none;"></div>' +
+                '</div>' +
+                '<div class="modal-footer">' +
+                '<button type="button" class="btn btn-sm btn-secondary swf-dialog-cancel">Cancel</button>' +
+                '<button type="submit" class="btn btn-sm btn-primary swf-dialog-ok">OK</button>' +
+                '</div></form></div></div>';
+            document.body.appendChild(el);
+            modal = new bootstrap.Modal(el, {backdrop: 'static', keyboard: true});
+            // The form never submits itself: a second click or Enter on an
+            // answered dialog, still closing, does nothing.
+            el.querySelector('form').addEventListener('submit', function(e) {
+                e.preventDefault();
+                if (active) active.submit();
+            });
+            el.querySelector('.swf-dialog-cancel').addEventListener('click', function() {
+                if (active) active.cancel();
+            });
+        }
+        // Shows one dialog, settles its caller's promise through resolve,
+        // and returns a promise that settles once the dialog has closed.
+        function show(opts, resolve) {
+            if (!el) build();
+            return new Promise(function(closed) {
+                var settled = false;
+                var title = el.querySelector('.modal-title');
+                var header = el.querySelector('.modal-header');
+                var message = el.querySelector('.swf-dialog-message');
+                var fieldsBox = el.querySelector('.swf-dialog-fields');
+                var error = el.querySelector('.swf-dialog-error');
+                var ok = el.querySelector('.swf-dialog-ok');
+                var cancel = el.querySelector('.swf-dialog-cancel');
+                title.textContent = opts.title || '';
+                header.style.display = opts.title ? '' : 'none';
+                message.textContent = opts.message || '';
+                message.style.display = opts.message ? '' : 'none';
+                // Named by its title, else by its message; described by
+                // the message when the title names it.
+                var labelledBy = opts.title ? 'swf-dialog-title'
+                    : (opts.message ? 'swf-dialog-message' : '');
+                if (labelledBy) el.setAttribute('aria-labelledby', labelledBy);
+                else el.removeAttribute('aria-labelledby');
+                if (opts.title && opts.message) el.setAttribute('aria-describedby', 'swf-dialog-message');
+                else el.removeAttribute('aria-describedby');
+                error.style.display = 'none';
+                error.textContent = '';
+                ok.textContent = opts.ok || 'OK';
+                ok.className = 'btn btn-sm swf-dialog-ok ' +
+                    (opts.danger ? 'btn-danger' : (opts.okClass || 'btn-primary'));
+                cancel.textContent = opts.cancel || 'Cancel';
+                cancel.style.display = opts.noCancel ? 'none' : '';
+                fieldsBox.innerHTML = '';
+                var inputs = (opts.fields || []).map(function(f, i) {
+                    var id = 'swf-dialog-field-' + i;
+                    var wrap = document.createElement('div');
+                    wrap.className = 'mt-2';
+                    var label = document.createElement('label');
+                    label.className = 'form-label mb-1';
+                    label.htmlFor = id;
+                    label.textContent = f.label || '';
+                    var input = document.createElement(f.type === 'textarea' ? 'textarea' : 'input');
+                    input.className = 'form-control';
+                    input.id = id;
+                    input.name = f.name;
+                    if (f.type !== 'textarea') input.type = f.type || 'text';
+                    if (f.type === 'textarea') input.rows = f.rows || 3;
+                    if (f.min !== undefined) input.min = f.min;
+                    if (f.placeholder) input.placeholder = f.placeholder;
+                    // A field without its own label is named by the message
+                    // (the prompt's question).
+                    if (!f.label) {
+                        if (opts.message) input.setAttribute('aria-labelledby', 'swf-dialog-message');
+                        else input.setAttribute('aria-label', f.placeholder || f.name);
+                    }
+                    input.value = (f.value === undefined || f.value === null) ? '' : String(f.value);
+                    if (f.label) wrap.appendChild(label);
+                    wrap.appendChild(input);
+                    if (f.help) {
+                        var help = document.createElement('div');
+                        help.className = 'form-text';
+                        help.textContent = f.help;
+                        wrap.appendChild(help);
+                    }
+                    fieldsBox.appendChild(wrap);
+                    return {spec: f, input: input};
+                });
+                function values() {
+                    var v = {};
+                    inputs.forEach(function(x) { v[x.spec.name] = x.input.value.trim(); });
+                    return v;
+                }
+                var opened = false;
+                function finish(result) {
+                    if (settled) return;
+                    settled = true;
+                    active = null;
+                    resolve(result);
+                    // Bootstrap ignores hide() while the dialog is still
+                    // opening; an answer given then closes it once open.
+                    if (opened) modal.hide();
+                }
+                // Closed any way (Escape included): an unanswered dialog
+                // answers with its cancel value, and the next may open.
+                function onHidden() {
+                    el.removeEventListener('hidden.bs.modal', onHidden);
+                    finish(opts.cancelValue);
+                    closed();
+                }
+                function submit() {
+                    var v = values();
+                    var missing = inputs.filter(function(x) {
+                        return x.spec.required && !v[x.spec.name];
+                    });
+                    var problem = missing.length
+                        ? (missing[0].spec.label || missing[0].spec.name) + ' is required.'
+                        : (opts.validate ? opts.validate(v) || '' : '');
+                    if (problem) {
+                        error.textContent = problem;
+                        error.style.display = '';
+                        return;
+                    }
+                    finish(opts.result(v));
+                }
+                active = {submit: submit,
+                          cancel: function() { finish(opts.cancelValue); }};
+                el.addEventListener('hidden.bs.modal', onHidden);
+                el.addEventListener('shown.bs.modal', function onShown() {
+                    el.removeEventListener('shown.bs.modal', onShown);
+                    opened = true;
+                    if (settled) { modal.hide(); return; }
+                    (inputs.length ? inputs[0].input : ok).focus();
+                });
+                modal.show();
+            });
+        }
+        // One dialog at a time: the next opens once the one before has
+        // closed, so a call made from an answer's handler waits its turn.
+        function enqueue(opts) {
+            return new Promise(function(resolve) {
+                queue = queue.then(function() { return show(opts, resolve); });
+            });
+        }
+        var api = {
+            alert: function(message, o) {
+                o = o || {};
+                return enqueue({title: o.title, message: message, ok: o.ok || 'OK',
+                                noCancel: true, cancelValue: true,
+                                result: function() { return true; }});
+            },
+            confirm: function(message, o) {
+                o = o || {};
+                return enqueue({title: o.title, message: message, ok: o.ok,
+                                cancel: o.cancel, danger: o.danger, okClass: o.okClass,
+                                cancelValue: false,
+                                result: function() { return true; }});
+            },
+            prompt: function(message, value, o) {
+                o = o || {};
+                return enqueue({title: o.title, message: message, ok: o.ok,
+                                cancelValue: null, validate: o.validate,
+                                fields: [{name: 'value', value: value,
+                                          type: o.type, placeholder: o.placeholder,
+                                          required: o.required, rows: o.rows}],
+                                result: function(v) { return v.value; }});
+            },
+            form: function(o) {
+                return enqueue({title: o.title, message: o.message, ok: o.ok,
+                                danger: o.danger, okClass: o.okClass,
+                                fields: o.fields || [], validate: o.validate,
+                                cancelValue: null,
+                                result: function(v) { return v; }});
+            }
+        };
+        // A button or link with data-swf-confirm="message" asks first, and
+        // its click goes on (a form submits, a link opens) only on OK.
+        // data-swf-confirm-ok names the OK button; data-swf-confirm-danger
+        // makes it red. It takes the place of a confirming onclick.
+        document.addEventListener('click', function(e) {
+            var t = e.target.closest && e.target.closest('[data-swf-confirm]');
+            if (!t) return;
+            if (t.swfConfirmed) { t.swfConfirmed = false; return; }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            api.confirm(t.getAttribute('data-swf-confirm'),
+                        {ok: t.getAttribute('data-swf-confirm-ok') || undefined,
+                         danger: t.hasAttribute('data-swf-confirm-danger')})
+                .then(function(ok) {
+                    if (!ok) return;
+                    t.swfConfirmed = true;
+                    t.click();
+                });
+        }, true);
+        return api;
+    })();
     </script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
@@ -756,6 +982,8 @@
         <div class="dropdown" id="nav-help">
             <button class="dropbtn">Help</button>
             <div class="dropdown-content">
+                <a href="{% static 'guides/signing-in-to-epic-devcloud.pdf' %}" target="_blank" rel="noopener"
+                   title="Signing in to epic-devcloud with your EIC GitHub membership: Sakib Rahman's slides (PDF)">How to sign up (slides)</a>
                 <a href="{% url 'help:whats_new' %}{% if user_view %}?user_view=1{% endif %}"
                    title="Developments users, operators and developers should know about, newest first">What's new</a>
                 <a href="https://epic-wfms-docs.readthedocs.io/en/latest/" target="_blank" rel="noopener"

@@ -179,7 +179,7 @@
     const quality = document.getElementById('props-quality').value;
     const verb = decision === 'approve' ? 'Approve and execute' : 'Deny';
     const qnote = quality ? ` (quality: ${quality})` : '';
-    if (!confirm(`${verb} ${ids.length} AI proposal(s)${qnote}?`)) return;
+    if (!(await swfDialog.confirm(`${verb} ${ids.length} AI proposal(s)${qnote}?`))) return;
     const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
     try {
       const r = await fetch('{{ request.META.SCRIPT_NAME }}/ai/api/proposals/decide/', {
@@ -194,10 +194,10 @@
       if (decision === 'approve') parts.push(`${j.approved.length} approved and executed`);
       else parts.push(`${j.denied.length} denied`);
       if (j.stale.length) parts.push(`${j.stale.length} stale (record changed since proposed)`);
-      alert('AI proposals: ' + parts.join(', ') + '.');
+      await swfDialog.alert('AI proposals: ' + parts.join(', ') + '.');
       window.location.reload();
     } catch (err) {
-      alert('Proposal decision failed: ' + err.message);
+      await swfDialog.alert('Proposal decision failed: ' + err.message);
     }
   }
   document.getElementById('props-approve').addEventListener('click', () => decide('approve'));
@@ -206,8 +206,8 @@
   document.getElementById('props-undo').addEventListener('click', async () => {
     const ids = Array.from(cbs).filter(c => c.checked).map(c => parseInt(c.value, 10));
     if (!ids.length) return;
-    if (!confirm(`Undo ${ids.length} executed AI proposal(s)? `
-                 + 'Restores the pre-approval state — recorded as a new history entry.')) return;
+    if (!(await swfDialog.confirm(`Undo ${ids.length} executed AI proposal(s)? `
+                 + 'Restores the pre-approval state — recorded as a new history entry.'))) return;
     const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
     try {
       const r = await fetch('{{ request.META.SCRIPT_NAME }}/ai/api/proposals/undo/', {
@@ -220,16 +220,16 @@
       const parts = [`${j.undone.length} undone`];
       if (j.moved.length) parts.push(`${j.moved.length} expired (record changed since execution)`);
       if (j.not_executed.length) parts.push(`${j.not_executed.length} skipped (not in executed status)`);
-      alert('AI proposal undo: ' + parts.join(', ') + '.');
+      await swfDialog.alert('AI proposal undo: ' + parts.join(', ') + '.');
       window.location.reload();
     } catch (err) {
-      alert('Undo failed: ' + err.message);
+      await swfDialog.alert('Undo failed: ' + err.message);
     }
   });
 
   const rs = document.getElementById('props-remove-superseded');
   if (rs) rs.addEventListener('click', async () => {
-    if (!confirm(rs.title + '?')) return;
+    if (!(await swfDialog.confirm(rs.title + '?'))) return;
     const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
     try {
       const r = await fetch('{{ request.META.SCRIPT_NAME }}/ai/api/proposals/remove-superseded/', {
@@ -239,18 +239,18 @@
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.detail || 'request failed');
-      alert(`${j.deleted} superseded copies deleted; ${j.redated} proposal(s) given the date first made.`);
+      await swfDialog.alert(`${j.deleted} superseded copies deleted; ${j.redated} proposal(s) given the date first made.`);
       window.location.reload();
     } catch (err) {
-      alert('Remove superseded copies failed: ' + err.message);
+      await swfDialog.alert('Remove superseded copies failed: ' + err.message);
     }
   });
 
   document.getElementById('props-delete').addEventListener('click', async () => {
     const ids = Array.from(cbs).filter(c => c.checked).map(c => parseInt(c.value, 10));
     if (!ids.length) return;
-    if (!confirm(`Delete ${ids.length} selected row(s) from the AI proposal list? `
-                 + 'Decision history included — this is permanent.')) return;
+    if (!(await swfDialog.confirm(`Delete ${ids.length} selected row(s) from the AI proposal list? `
+                 + 'Decision history included — this is permanent.', {ok: 'Delete', danger: true}))) return;
     const token = document.querySelector('[name=csrfmiddlewaretoken]').value;
     try {
       const r = await fetch('{{ request.META.SCRIPT_NAME }}/ai/api/proposals/delete/', {
@@ -262,7 +262,7 @@
       if (!r.ok) throw new Error(j.detail || 'request failed');
       window.location.reload();
     } catch (err) {
-      alert('Delete failed: ' + err.message);
+      await swfDialog.alert('Delete failed: ' + err.message);
     }
   });
 })();

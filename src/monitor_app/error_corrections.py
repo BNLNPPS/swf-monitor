@@ -42,6 +42,8 @@ EXIT_READINGS = {
     137: 'payload killed',
     143: 'payload stopped by SIGTERM (15); reason not established',
     78: 'payload Rucio output registration failure',
+    90: 'storage token refused at job start (CILogon)',
+    91: 'storage token refused at upload (CILogon)',
     65: 'payload validation failure',
 }
 

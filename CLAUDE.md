@@ -145,6 +145,11 @@ page template:
   attention returns. Gate every recurring client-side fetch on it;
   `document.hidden` alone is not sufficient, because the frontmost tab
   of an unfocused window reports itself visible and polls forever.
+- **Dialogs**: `swfDialog.alert`, `.confirm`, `.prompt` and `.form`
+  draw the one in-page dialog and return a Promise (usage at its
+  definition in the base template). A button or link that asks first
+  carries `data-swf-confirm="message"`. `scripts/check_page_scripts.py`
+  compiles the page scripts.
 - **Editor fit**: `swfFitEditor(el)` (or class `swf-fit-editor` on the
   textarea) grows an in-page document editor to the visible window.
 - **AI attribution**: `.ai-attr` / `.ai-attr-text` (purple-on-lavender

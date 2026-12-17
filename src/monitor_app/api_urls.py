@@ -17,7 +17,7 @@ from .worker_disk_space import worker_disk_space
 from .sse_views import sse_message_stream, sse_status
 from .panda import api as panda_api
 from .panda.corun_callback import corun_callback
-from .viewdir.authority_api import user_authority
+from .viewdir.authority_api import user_authority, user_name
 from .viewdir.user_admin import user_rights_set
 from .viewdir.capcom import (capcom_notice_ingest, capcom_notices,
                              capcom_state, capcom_user_state,
@@ -109,6 +109,7 @@ urlpatterns = [
     # Who may act on the system, written by swf-remote at sign-in
     # (docs/AUTHORITY.md).
     path('user-authority/', user_authority, name='user-authority'),
+    path('user-name/', user_name, name='user-name'),
     path('user-rights/', user_rights_set, name='user-rights'),
     # Episode ingest (token-authenticated writes from the episode
     # builder agent) and read surfaces; snapper_episodes_api.py.

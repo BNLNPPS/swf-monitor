@@ -183,8 +183,8 @@ ACTION_DEFAULTS = {
         'sublevel': 'normal', 'live': True,
         'description': "Add an item to What's new, the list of developments "
                        "users, operators and developers should know about; "
-                       "posted to epicprod-live and shown on the live "
-                       "screen at INFO.",
+                       "shown on the room's live screen at INFO, kept off "
+                       "the epicprod-live channel.",
     },
     'whats_new_archive': {
         'sublevel': 'normal', 'live': False,
@@ -683,10 +683,21 @@ ACTION_DEFAULTS = {
         'description': "Comment posted on a campaign narrative — the "
                        "non-intrusive contribution path beside editing.",
     },
+    'narrative_created': {
+        'sublevel': 'normal', 'live': False,
+        'description': "First version of a new narrative created in corun-ai "
+                       "(scripts/narrative-create.py).",
+    },
     # web entity lifecycle and operator actions
     'campaign_set_current': {
         'sublevel': 'normal', 'live': True,
         'description': "Operator designation of the current campaign.",
+    },
+    'campaign_renamed': {
+        'sublevel': 'high', 'live': False,
+        'description': "A campaign holding no work renamed, its open plan "
+                       "proposals carried to the new name "
+                       "(swf-epicprod scripts/campaign-rename.py).",
     },
     'evgen_mark_obsolete': {
         'sublevel': 'normal', 'live': True,
@@ -830,6 +841,18 @@ ACTION_DEFAULTS = {
         'description': "The front's task guard asked to pause a task whose "
                        "jobs fail, with the trip's evidence: production "
                        "stopped a task by itself.",
+    },
+    'cilogon_state': {
+        'sublevel': 'high', 'live': True,
+        'description': "The CILogon watch saw the token issuer start or stop "
+                       "refusing storage tokens (swf-epicprod "
+                       "CONTINUOUS_PRODUCTION.md, CILogon holds).",
+    },
+    'cilogon_release': {
+        'sublevel': 'normal', 'live': False,
+        'description': "The CILogon watch asked to resume a task the task "
+                       "guard paused for CILogon's refusals; the resume "
+                       "itself is the task operation record.",
     },
     'task_failure_guard_shadow': {
         'sublevel': 'low', 'live': False,

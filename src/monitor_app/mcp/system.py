@@ -350,6 +350,7 @@ async def swf_get_agent(name: str) -> dict:
     """
     @sync_to_async
     def fetch():
+        SystemAgent.mark_stale_agents()
         try:
             a = SystemAgent.objects.get(instance_name=name)
             return {

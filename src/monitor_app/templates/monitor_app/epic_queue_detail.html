@@ -179,7 +179,7 @@
                 });
                 document.querySelectorAll('button.declared-withdraw').forEach(function (b) {
                     b.addEventListener('click', async function () {
-                        var why = window.prompt('Withdraw this downtime? Say why (recorded with your name):');
+                        var why = (await swfDialog.prompt('Withdraw this downtime? Say why (recorded with your name):'));
                         if (why === null) return;
                         b.disabled = true;
                         try {
@@ -187,7 +187,7 @@
                             window.location.reload();
                         } catch (err) {
                             b.disabled = false;
-                            window.alert('The downtime was not withdrawn: ' + err.message);
+                            await swfDialog.alert('The downtime was not withdrawn: ' + err.message);
                         }
                     });
                 });

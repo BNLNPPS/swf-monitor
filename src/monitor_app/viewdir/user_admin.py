@@ -66,6 +66,8 @@ def _rows():
     User = get_user_model()
     records = all_authority()
     logins = dict(User.objects.values_list('username', 'last_login'))
+    names = {u: f'{first} {last}'.strip() for u, first, last
+             in User.objects.values_list('username', 'first_name', 'last_name')}
     staff = set(User.objects.filter(is_staff=True)
                 .values_list('username', flat=True))
     rows = []
@@ -73,6 +75,7 @@ def _rows():
         record = records.get(username) or get_authority(username)
         rows.append({
             'username': username,
+            'name': names.get(username, ''),
             'github': record['github'],
             'origin': _origin(record),
             'eic': record['eic'],
@@ -98,8 +101,6 @@ def user_admin_page(request):
     if not may_administer(request.user):
         return render(request, 'monitor_app/user_admin.html',
                       {'forbidden': True}, status=403)
-    from pcs.working_groups import PWG_OPTIONS
-
     rows = _rows()
     return render(request, 'monitor_app/user_admin.html', {
         'rows': rows,
@@ -109,7 +110,6 @@ def user_admin_page(request):
         'pac_meaning': PAC_MEANING,
         'ops_meaning': OPS_MEANING,
         'convener_meaning': CONVENER_MEANING,
-        'pwg_options': PWG_OPTIONS,
         'convener_count': sum(1 for r in rows if r['convener']),
         'acting_count': sum(1 for r in rows if r['may_act']),
         'pac_count': sum(1 for r in rows if r['pac']),
@@ -121,12 +121,11 @@ def user_admin_page(request):
 def user_rights_set(request):
     """POST /api/user-rights/ ``{"username": "...", "rights": "basic"}``,
     ``{"username": "...", "pac": true}``, ``{"username": "...", "ops": true}``,
-    ``{"username": "...", "convener": ["Inclusive", ...]}``, or any of them
-    together.
+    ``{"username": "...", "convener": true}``, or any of them together.
 
     ``rights: null`` clears the grant, returning the account to drawing
-    authority from ``eic`` alone; ``pac: false`` and ``ops: false`` clear
-    the roles. All are a person's fields, written through this one
+    authority from ``eic`` alone; ``pac: false``, ``ops: false`` and
+    ``convener: false`` clear the roles. All are a person's fields, written through this one
     endpoint and never by the sign-in sweep. Returns the account's full
     record.
     """
@@ -173,7 +172,7 @@ def user_rights_set(request):
             if 'ops' in body:
                 record = set_ops(username, bool(body.get('ops')))
             if 'convener' in body:
-                record = set_convener(username, body.get('convener'))
+                record = set_convener(username, bool(body.get('convener')))
     except AuthorityError as e:
         return JsonResponse({'error': str(e)}, status=400)
     return JsonResponse({'username': username, 'authority': record,

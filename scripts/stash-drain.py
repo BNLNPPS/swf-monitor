@@ -31,10 +31,17 @@ Django-bootstrap standalone script — also usable by hand::
     cd /data/wenauseic/github/swf-monitor/src
     ../../swf-testbed/.venv/bin/python ../scripts/stash-drain.py \
         [--hours 168] [--limit N] [--entry /TEST/stash-probe/x.txt] [--dry-run]
+        [--supersede <owed name> <delivered name>]
 
 ``--entry`` names a logical file already at its deterministic path on the
 stash RSE and registers it as a stash entry would be: the hand test of
 the path, and the way to register a stashed file no report names.
+
+``--supersede`` settles an entry whose row a later attempt delivered under
+another logical name, typically a ``.tryN`` rerun, when the owed name can
+no longer be registered (a catalog row of another size holds it). The
+delivered name must read AVAILABLE in the JLab catalog; the entry is then
+marked superseded, is never tried again, and leaves the given-up list.
 
 The last stdout line is a JSON summary; progress goes to stderr.
 Exit codes: 0 ok · 5 no usable credential.
@@ -185,12 +192,40 @@ def load_state():
     store, no table."""
     try:
         with open(STATE_PATH) as handle:
-            return json.load(handle) or {}
+            state = json.load(handle) or {}
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as e:
         _log(f'WARNING: the drain state at {STATE_PATH} is unreadable: {e}')
         return {}
+    # Before the drain settled an absent file as missing at first sight it
+    # recorded the registrar's 'undelivered' answer as a failure and tried
+    # it to the ceiling (3,631 entries, 2026-09-19 to 10-08). Those entries
+    # are missing, not given up.
+    for entry_state in state.values():
+        if (entry_state.get('outcome') == 'failed'
+                and (entry_state.get('reason') or '').startswith('registration undelivered')):
+            entry_state['outcome'] = 'missing'
+            entry_state.setdefault('missing_at', entry_state.get('last_attempt', ''))
+    return state
+
+
+def given_up(state):
+    """The entries the drain no longer tries by itself: every attempt used
+    and not settled, whatever the last outcome (a retry by hand that met
+    no answer leaves ``deferred``). Exactly the entries ``due`` refuses
+    for the ceiling. Only a person brings one home (``--entry``); the
+    alarm stash_given_up fires while any is listed here."""
+    return [name for name, entry_state in state.items()
+            if entry_state.get('outcome') not in SETTLED
+            and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS]
+
+
+def report(summary, state):
+    """Print the pass summary, with the count of entries given up from the
+    whole record, on every exit."""
+    summary['given_up'] = len(given_up(state))
+    print(json.dumps(summary))
 
 
 def save_state(state):
@@ -203,11 +238,16 @@ def save_state(state):
         _log(f'ERROR: the drain state was not written to {STATE_PATH}: {e}')
 
 
+# An entry the drain is done with: delivered, absent at the stash, or
+# delivered under another name.
+SETTLED = ('home', 'missing', 'superseded')
+
+
 def due(entry_state, by_hand=False):
     """Whether this entry is due an attempt now: never after it is home,
     once an hour otherwise, and a bounded number of times unless an
     operator names it by hand."""
-    if entry_state.get('outcome') in ('home', 'missing'):
+    if entry_state.get('outcome') in SETTLED:
         return False
     if not by_hand and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS:
         return False
@@ -221,11 +261,47 @@ def due(entry_state, by_hand=False):
     return (datetime.now(dt_timezone.utc) - when).total_seconds() >= RETRY_INTERVAL_S
 
 
+def supersede(state, owed, delivered, jlab):
+    """Settle the entry owing ``owed`` as delivered under ``delivered``.
+
+    Returns '' when the entry is marked superseded, or the reason it was
+    not. The delivered name must hold an AVAILABLE replica in the JLab
+    catalog, so the mark cannot hide an output that was never delivered.
+    """
+    owed = '/' + owed.lstrip('/')
+    delivered = '/' + delivered.lstrip('/')
+    name = next((n for n, s in state.items()
+                 if n == owed or s.get('owes') == owed), None)
+    if name is None:
+        return f'no drain entry owes {owed}'
+    if state[name].get('outcome') in ('home', 'superseded'):
+        return f"{owed} is already {state[name]['outcome']}"
+    try:
+        replicas = list(jlab.list_replicas(
+            [{'scope': JLAB_SCOPE, 'name': delivered}], all_states=True))
+    except Exception as e:                                    # noqa: BLE001
+        return f'the JLab catalog did not answer for {delivered}: {e}'
+    available = sorted(rse for r in replicas
+                       for rse, st in (r.get('states') or {}).items() if st == 'AVAILABLE')
+    if not available:
+        return f'{delivered} has no AVAILABLE replica in the JLab catalog'
+    now = datetime.now(dt_timezone.utc).isoformat()
+    state[name].update({
+        'outcome': 'superseded',
+        'superseded_at': now,
+        'delivered_as': delivered,
+        'reason': f"superseded: the row was delivered as {delivered} "
+                  f"(AVAILABLE at {', '.join(available)})",
+    })
+    return ''
+
+
 def register_in_place(entry, events, jlab, proxy, rse):
     """One stashed file registered by logical name at the RSE it lies on,
     the registrar's way, and verified AVAILABLE. Returns ('home', ''),
     ('missing', reason) when the storage answers that the file is not
-    there, or ('failed', reason)."""
+    there, ('deferred', reason) when the storage or the catalog gave no
+    answer either way, or ('failed', reason)."""
     owes = entry['owes']
     # The registrar's completion reads the replica back and answers
     # 'registered' only when it reads AVAILABLE at the RSE.
@@ -234,6 +310,12 @@ def register_in_place(entry, events, jlab, proxy, rse):
         # Settled at first sight: a file the storage says is absent does
         # not arrive later, and retrying it only repeats the report.
         return 'missing', reason
+    if outcome == 'deferred':
+        # No answer is not a failure of the file: it is tried again at the
+        # next interval without using up one of its attempts. On 2026-12-05
+        # BNL-XRD's checksum queries failed for a day and used up all eight
+        # attempts of 2,979 outputs that were safe at the door.
+        return 'deferred', reason
     if outcome != 'registered':
         return 'failed', f'registration {outcome}: {reason}'
     if owes.startswith('/TEST/'):
@@ -303,7 +385,8 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
             outcome, reason = 'failed', f'{type(e).__name__}: {e}'
         with lock:
             entry_state = state.setdefault(name, {})
-            entry_state['attempts'] = int(entry_state.get('attempts') or 0) + 1
+            if outcome != 'deferred':
+                entry_state['attempts'] = int(entry_state.get('attempts') or 0) + 1
             entry_state['last_attempt'] = now
             entry_state['outcome'] = outcome
             entry_state['reason'] = reason
@@ -312,6 +395,11 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
                 entry_state['home_at'] = now
                 summary['moved'] += 1
                 summary['home'].append(entry['owes'])
+            elif outcome == 'deferred':
+                summary['deferred'].append({'stashed_as': name, 'owes': entry['owes'],
+                                            'reason': reason})
+                summary['unanswered'] += 1
+                summary.setdefault('unanswered_reason', reason)
             else:
                 summary['failed'].append(f'{name}: {reason}')
                 if outcome == 'missing':
@@ -358,12 +446,17 @@ def main():
                              'on the stash RSE, registered as a stash entry')
     parser.add_argument('--dry-run', action='store_true',
                         help='read and probe; register nothing')
+    parser.add_argument('--supersede', nargs=2, action='append', default=[],
+                        metavar=('OWED', 'DELIVERED_AS'),
+                        help='settle the entry owing OWED as delivered under '
+                             'DELIVERED_AS, which must read AVAILABLE in JLab')
     args = parser.parse_args()
 
     since = datetime.now(dt_timezone.utc) - timedelta(hours=args.hours)
     summary = {'entries': 0, 'catalogued': 0, 'missing_at_stash': 0,
                'jlab_reachable': None, 'rse': args.rse, 'moved': 0, 'home': [],
-               'deferred': [], 'failed': [], 'dry_run': bool(args.dry_run)}
+               'deferred': [], 'failed': [], 'unanswered': 0,
+               'dry_run': bool(args.dry_run)}
     state = load_state()
 
     entries = list(stashed_entries(since, limit=args.limit))
@@ -388,8 +481,24 @@ def main():
         summary['failed'].append(f'no usable credential: {e}')
         if not args.dry_run:
             store_state(summary, entries, state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 5
+
+    # Entries settled by hand as delivered under another name, before the
+    # pass, so the record the pass stores no longer lists them as given up.
+    if args.supersede:
+        summary['superseded'] = []
+        jlab = evgen.rucio_client(proxy)
+        for owed, delivered in args.supersede:
+            refused = supersede(state, owed, delivered, jlab)
+            if refused:
+                summary['failed'].append(f'supersede {owed}: {refused}')
+                _log(f'not superseded: {refused}')
+            else:
+                summary['superseded'].append(owed)
+                _log(f'superseded: {owed} delivered as {delivered}')
+        if not args.dry_run:
+            save_state(state)
 
     if not entries:
         # An empty stash is the good state and still worth recording: the
@@ -398,7 +507,7 @@ def main():
         summary['jlab_reachable'] = jlab_reachable()
         if not args.dry_run:
             store_state(summary, [], state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 0
 
     # The catalog of record is asked first, before any file is confirmed
@@ -411,7 +520,7 @@ def main():
         _log('JLab is not answering; the stash keeps its entries for a later pass')
         if not args.dry_run:
             store_state(summary, entries, state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 0
 
     register_all(entries, state, args.rse, summary, proxy, dry_run=args.dry_run)
@@ -424,7 +533,7 @@ def main():
     for key in ('home', 'failed', 'deferred'):
         summary[f'{key}_count'] = len(summary[key])
         summary[key] = summary[key][:50]
-    print(json.dumps(summary))
+    report(summary, state)
     return 0
 
 
@@ -464,6 +573,15 @@ def store_state(summary, entries, state):
         'home': summary.get('home', []),
         'deferred': len(summary.get('deferred', [])),
         'failed': summary.get('failed', []),
+        # From the whole record, not the report window: an entry given up
+        # stays listed after its job leaves the window, until it is home.
+        'max_attempts': MAX_ATTEMPTS,
+        'given_up': [{'stashed_as': name,
+                      'owes': state[name].get('owes', ''),
+                      'attempts': int(state[name].get('attempts') or 0),
+                      'last_attempt': state[name].get('last_attempt', ''),
+                      'reason': (state[name].get('reason') or '')[:300]}
+                     for name in given_up(state)],
     }
     try:
         get_product('stash_state', lambda: payload,

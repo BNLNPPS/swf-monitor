@@ -43,9 +43,10 @@ MACHINERY = MAINTENANCE | ROUTINE_SUCCESSES | frozenset({
     'evgen_register', 'evgen_register_request', 'evgen_events',
     'dataset_expected_events_set', 'registered_sample_intake', 'task_evgen_input',
 })
-# Steps behind an event another line reports: the front's idle move and the
-# task guard's pause request are the Move and Pause lines' why.
-STEPS = frozenset({'idle_move', 'task_failure_guard', 'live_cleared'})
+# Steps behind an event another line reports: the front's idle move, the
+# task guard's pause request and the CILogon watch's release are the Move,
+# Pause and Resume lines' why.
+STEPS = frozenset({'idle_move', 'task_failure_guard', 'cilogon_release', 'live_cleared'})
 # Informational states Production now already carries: OSG's fair-share
 # hold is its normal mode of operation (Torre Wenaus, 2026-10-28).
 INFORMATIONAL = frozenset({'osg_throttle'})

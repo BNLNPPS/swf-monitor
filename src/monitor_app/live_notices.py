@@ -27,6 +27,10 @@ MAINTENANCE = frozenset({
     'snapper_capture', 'rucio_snapshot_update', 'rucio_arrivals_sweep',
     'delivery_daily_rebuild', 'campaign_progress_refresh',
 })
+# Kept off the channel, whoever asked and whatever the outcome (Torre's
+# approval on Poke, 2026-12-06): the live watch scored them as noise there.
+# The action log, the alarms and the room's live screen keep them.
+OFF_CHANNEL = frozenset({'storage_door_verdict', 'jev_like', 'whats_new_create'})
 FAILURE_OUTCOMES = frozenset({'error', 'timeout', 'partial', 'unrecorded'})
 PROGRESS_PATTERNS = {
     'catalog_import': r'\b(\d+) new\b',
@@ -247,7 +251,9 @@ def select_notice(row, extra, failures, live_policy):
         notice['reason'] = str(notice.get('summary') or row.message or '')[:300]
 
     quiet = False
-    if automated and action in MAINTENANCE:
+    if action in OFF_CHANNEL:
+        quiet = True
+    elif automated and action in MAINTENANCE:
         quiet = True
     elif automated:
         key = failure_key(row.instance_name, extra)

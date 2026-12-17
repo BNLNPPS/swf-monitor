@@ -28,11 +28,11 @@
   const b = document.getElementById('wn-restore');
   if (!b) return;
   b.addEventListener('click', async function () {
-    if (!confirm('Restore version {{ version.num }}? The current state is kept as a version.')) return;
+    if (!(await swfDialog.confirm('Restore version {{ version.num }}? The current state is kept as a version.'))) return;
     try {
       await wn.post('{{ version.slug|escapejs }}/restore/', { version: {{ version.num }} });
       window.location = wn.itemUrl('{{ version.slug|escapejs }}');
-    } catch (err) { alert(err.message); }
+    } catch (err) { await swfDialog.alert(err.message); }
   });
 })();
 </script>

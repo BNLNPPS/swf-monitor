@@ -195,7 +195,7 @@ async def my_new_tool(param: str, start_time: str = None, end_time: str = None) 
     return await do_work()
 ```
 
-After adding a new `@mcp.tool()`:
+After adding or changing an `@mcp.tool()`:
 
 1. Add it to the hardcoded list in `swf_list_available_tools()` in
    `src/monitor_app/mcp/common.py`.
@@ -203,6 +203,18 @@ After adding a new `@mcp.tool()`:
 3. Update [MCP tool reference](MCP_TOOL_REFERENCE.md).
 4. Update the tool-category table in this file if the tool count or category
    membership changes.
+5. ec2dev. Every client outside BNL, the sessions on ec2dev among them,
+   reaches these tools through the relay that swf-remote runs on ec2dev,
+   `https://epic-devcloud.org/prod/mcp/`. The relay serves every tool this
+   server registers, so a tool added or changed here is served there as soon
+   as the monitor is deployed, with no change on ec2dev. After the deploy,
+   confirm it: a `tools/list` at the relay names the tool. A tool that must
+   stay internal is named in swf-remote `src/remote_app/mcp_policy.py`
+   (`INTERNAL_TOOLS`) and deployed on ec2dev before the monitor is deployed;
+   that list is the only place a tool is withheld
+   ([relay policy](https://github.com/BNLNPPS/swf-remote/blob/main/docs/live-data-access.md#external-tool-set)).
+   A client reads the tool list when its session starts, so a running session
+   sees the tool after a restart.
 
 ## References
 

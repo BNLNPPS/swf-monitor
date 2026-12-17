@@ -244,8 +244,8 @@
     html += '</tbody></table>';
     root.innerHTML = html;
 
-    window.swfTeamRestoreVersion = function(n) {
-        if (!confirm('Load v' + n + ' into the editor? Unsaved changes will be lost.')) return;
+    window.swfTeamRestoreVersion = async function(n) {
+        if (!(await swfDialog.confirm('Load v' + n + ' into the editor? Unsaved changes will be lost.'))) return;
         fetch(VERSION_URL + n + '/')
             .then(function(r) { return r.json(); })
             .then(function(j) {
@@ -256,11 +256,11 @@
             })
             .catch(function(e) { setIndicator('error', 'Restore failed: ' + e.message); });
     };
-    window.swfTeamRestoreLocal = function() {
+    window.swfTeamRestoreLocal = async function() {
         try {
             var lo = JSON.parse(localStorage.getItem(LOCAL_KEY));
             if (!lo) return;
-            if (!confirm('Restore from local browser backup? Unsaved server state will be overwritten on save.')) return;
+            if (!(await swfDialog.confirm('Restore from local browser backup? Unsaved server state will be overwritten on save.'))) return;
             titleInput.value = lo.title || '';
             cmContent.setValue(lo.content || '');
             setIndicator('saved', 'Local backup restored — save to commit.');
