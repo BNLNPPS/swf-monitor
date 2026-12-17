@@ -19,6 +19,7 @@ from __future__ import annotations
 from collections import defaultdict
 
 from ..common import Detection
+from ..fetch import FetchError
 
 PARAMS = {
     # Names listed in an event's detail, per dataset.
@@ -34,10 +35,12 @@ def detect(client, params):
         cur.execute(QUERY)
         row = cur.fetchone()
     value = (row or {}).get("value") or {}
-    # A record written before the drain listed its give-ups has no key:
-    # nothing is known, so nothing fires and nothing clears.
+    # No record, or one written before the drain listed its give-ups:
+    # nothing is known. A failed read keeps the open events; a detection
+    # that returned nothing would clear them.
     if "given_up" not in value:
-        return
+        raise FetchError("the stash drain's record (swf_cached_product "
+                         "stash_state) is missing or lists no give-ups")
     by_dataset = defaultdict(list)
     for entry in value.get("given_up") or []:
         owes = entry.get("owes") or entry.get("stashed_as") or ""

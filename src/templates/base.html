@@ -94,9 +94,9 @@
             el.innerHTML =
                 '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
                 '<form novalidate>' +
-                '<div class="modal-header"><h5 class="modal-title" style="overflow-wrap:anywhere;"></h5></div>' +
+                '<div class="modal-header"><h5 class="modal-title" id="swf-dialog-title" style="overflow-wrap:anywhere;"></h5></div>' +
                 '<div class="modal-body">' +
-                '<div class="swf-dialog-message" style="white-space:pre-line;"></div>' +
+                '<div class="swf-dialog-message" id="swf-dialog-message" style="white-space:pre-line;"></div>' +
                 '<div class="swf-dialog-fields"></div>' +
                 '<div class="swf-dialog-error text-danger fw-semibold mt-2" style="display:none;"></div>' +
                 '</div>' +
@@ -133,6 +133,14 @@
                 header.style.display = opts.title ? '' : 'none';
                 message.textContent = opts.message || '';
                 message.style.display = opts.message ? '' : 'none';
+                // Named by its title, else by its message; described by
+                // the message when the title names it.
+                var labelledBy = opts.title ? 'swf-dialog-title'
+                    : (opts.message ? 'swf-dialog-message' : '');
+                if (labelledBy) el.setAttribute('aria-labelledby', labelledBy);
+                else el.removeAttribute('aria-labelledby');
+                if (opts.title && opts.message) el.setAttribute('aria-describedby', 'swf-dialog-message');
+                else el.removeAttribute('aria-describedby');
                 error.style.display = 'none';
                 error.textContent = '';
                 ok.textContent = opts.ok || 'OK';
@@ -157,6 +165,12 @@
                     if (f.type === 'textarea') input.rows = f.rows || 3;
                     if (f.min !== undefined) input.min = f.min;
                     if (f.placeholder) input.placeholder = f.placeholder;
+                    // A field without its own label is named by the message
+                    // (the prompt's question).
+                    if (!f.label) {
+                        if (opts.message) input.setAttribute('aria-labelledby', 'swf-dialog-message');
+                        else input.setAttribute('aria-label', f.placeholder || f.name);
+                    }
                     input.value = (f.value === undefined || f.value === null) ? '' : String(f.value);
                     if (f.label) wrap.appendChild(label);
                     wrap.appendChild(input);

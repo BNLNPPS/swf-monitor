@@ -211,12 +211,21 @@ def load_state():
 
 
 def given_up(state):
-    """The entries the drain no longer tries: failed at every one of its
-    attempts and not home. Only a person brings one home (``--entry``);
-    the alarm stash_given_up fires while any is listed here."""
+    """The entries the drain no longer tries by itself: every attempt used
+    and not settled, whatever the last outcome (a retry by hand that met
+    no answer leaves ``deferred``). Exactly the entries ``due`` refuses
+    for the ceiling. Only a person brings one home (``--entry``); the
+    alarm stash_given_up fires while any is listed here."""
     return [name for name, entry_state in state.items()
-            if entry_state.get('outcome') == 'failed'
+            if entry_state.get('outcome') not in SETTLED
             and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS]
+
+
+def report(summary, state):
+    """Print the pass summary, with the count of entries given up from the
+    whole record, on every exit."""
+    summary['given_up'] = len(given_up(state))
+    print(json.dumps(summary))
 
 
 def save_state(state):
@@ -229,11 +238,16 @@ def save_state(state):
         _log(f'ERROR: the drain state was not written to {STATE_PATH}: {e}')
 
 
+# An entry the drain is done with: delivered, absent at the stash, or
+# delivered under another name.
+SETTLED = ('home', 'missing', 'superseded')
+
+
 def due(entry_state, by_hand=False):
     """Whether this entry is due an attempt now: never after it is home,
     once an hour otherwise, and a bounded number of times unless an
     operator names it by hand."""
-    if entry_state.get('outcome') in ('home', 'missing', 'superseded'):
+    if entry_state.get('outcome') in SETTLED:
         return False
     if not by_hand and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS:
         return False
@@ -467,7 +481,7 @@ def main():
         summary['failed'].append(f'no usable credential: {e}')
         if not args.dry_run:
             store_state(summary, entries, state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 5
 
     # Entries settled by hand as delivered under another name, before the
@@ -493,7 +507,7 @@ def main():
         summary['jlab_reachable'] = jlab_reachable()
         if not args.dry_run:
             store_state(summary, [], state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 0
 
     # The catalog of record is asked first, before any file is confirmed
@@ -506,7 +520,7 @@ def main():
         _log('JLab is not answering; the stash keeps its entries for a later pass')
         if not args.dry_run:
             store_state(summary, entries, state)
-        print(json.dumps(summary))
+        report(summary, state)
         return 0
 
     register_all(entries, state, args.rse, summary, proxy, dry_run=args.dry_run)
@@ -519,8 +533,7 @@ def main():
     for key in ('home', 'failed', 'deferred'):
         summary[f'{key}_count'] = len(summary[key])
         summary[key] = summary[key][:50]
-    summary['given_up'] = len(given_up(state))
-    print(json.dumps(summary))
+    report(summary, state)
     return 0
 
 

@@ -245,13 +245,18 @@ class SystemAgent(models.Model):
 
         import socket
         here = socket.gethostname()
-        gone = [a.pk for a in live.filter(hostname=here, pid__isnull=False,
-                                          last_heartbeat__isnull=False)
+        gone = [a for a in live.filter(hostname=here, pid__isnull=False,
+                                       last_heartbeat__isnull=False)
                 .only('pk', 'pid', 'last_heartbeat')
                 if _agent_process_gone(a.pid, a.last_heartbeat)]
         if gone:
-            n = cls.objects.filter(pk__in=gone).exclude(status='EXITED').update(
-                status='EXITED', operational_state='EXITED')
+            # Only the row as inspected: a restarted agent heartbeats into
+            # the same row with a new PID, and is not the process found gone.
+            n = sum(cls.objects.filter(pk=a.pk, pid=a.pid,
+                                       last_heartbeat=a.last_heartbeat)
+                    .exclude(status='EXITED')
+                    .update(status='EXITED', operational_state='EXITED')
+                    for a in gone)
             if n:
                 log.info(f"Marked {n} agent(s) EXITED: process gone")
             count += n
