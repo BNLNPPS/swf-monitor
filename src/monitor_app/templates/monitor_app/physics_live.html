@@ -29,9 +29,9 @@
     </nav>
     <span>Since {{ since|date:"M j, H:i" }} ET</span>
   </div>
-  <p class="mb-2"><strong class="swf-nf-shown">{{ shown }}</strong> of <strong>{{ lines|length }}</strong> updates.
-    Each group’s latest recommendation per configuration and campaign is shown for this period.
-    Plan decisions appear separately. Select a time to see the original record.</p>
+  <p class="mb-2">A live feed of system actions and events of interest to physicists.
+    Select a time to see the original record.</p>
+  <p class="mb-2"><strong class="swf-nf-shown">{{ shown }}</strong> of <strong>{{ lines|length }}</strong> updates</p>
   {% include 'monitor_app/_narrowing_filter.html' %}
   {% if lines %}
   <table class="table table-striped table-bordered table-sm align-middle swf-sortable">
