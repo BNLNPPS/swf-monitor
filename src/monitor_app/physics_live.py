@@ -9,6 +9,7 @@ from pcs import plan_records
 from pcs.models import ProdRequest, ProdTask
 from pcs.plan_conveners import CONVENER_GROUPS
 from pcs.services import request_pwgs
+from pcs.working_groups import short_requestor
 
 from .epicprod_logging import EPICPROD_APP_NAME
 from .inclusive_filter import Facet, InclusiveFilter
@@ -61,17 +62,12 @@ def _request_line(extra, req):
         registered = (req.data or {}).get('registered_sample') or {}
         detail.extend([sample or registered.get('did'), req.gen_config or fields.get('generator'),
                        f'{req.nevents:,} events' if req.nevents else ''])
-    # Keep the @ to distinguish email requestors from group names.
     requestor = extra.get('requestor') or (req.requestor if req else '')
     contacts = [s.strip() for s in requestor.split(';') if s.strip()]
     if names:
         contacts = [s for s in contacts if '@' in s]
-    groups = []
-    for name in names + contacts:
-        local, marker, _ = name.partition('@')
-        label = GROUP_CODES.get(name, local + marker)
-        if label not in groups:
-            groups.append(label)
+    groups = list(dict.fromkeys(short_requestor(GROUP_CODES.get(name, name))
+                                for name in names + contacts))
     return dict(label=f"Request {extra['subject_key']}", groups=groups,
                 detail=' · '.join(filter(None, detail)))
 
@@ -142,7 +138,7 @@ def _lines(records, requests, tasks):
                       else f"PanDA task {extra.get('jedi_task_id', '')}")
             parts = [dict(label=key, href=reverse('pcs:prod_task_detail', args=[key]),
                           campaign=task.campaign.name if task and task.campaign else '',
-                          groups=pc.requestors if pc else [],
+                          groups=[short_requestor(g) for g in pc.requestors] if pc else [],
                           detail=f'{detail} · {pc.summary}' if pc else detail)]
         for part in parts:
             if 'href' not in part:
