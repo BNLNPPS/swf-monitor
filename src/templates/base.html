@@ -976,7 +976,13 @@
             </div>
         </div>
         <a href="{% url 'monitor_app:analysis' %}" class="nav-analysis{% if active_nav.analysis %} nav-active{% endif %}">Analysis</a>
-        <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod" class="{% if active_nav.logs %}nav-active{% endif %}">Logs</a>
+        <div class="dropdown">
+            <button class="dropbtn{% if active_nav.logs or active_nav.epicprod_live %} nav-active{% endif %}">Logs</button>
+            <div class="dropdown-content">
+                <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod" class="{% if active_nav.logs %}nav-active{% endif %}">Full log</a>
+                <a href="{% url 'monitor_app:epicprod_live' %}" class="{% if active_nav.epicprod_live %}nav-active{% endif %}">epicprod-live</a>
+            </div>
+        </div>
         </span>
         <span class="nav-spacer"></span>
         <div class="dropdown" id="nav-help">

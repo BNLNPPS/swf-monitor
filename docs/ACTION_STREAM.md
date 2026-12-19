@@ -162,8 +162,8 @@ Rules of the road:
 
 ## Consuming the stream
 
-**Operators.** The Logs page (`/logs/`, Logs in the epicprod nav, pre-filtered
-`?app_name=epicprod`) is the first live channel: the *Live stream* toggle
+**Operators.** The Logs page (`/logs/`, Logs > Full log in the epicprod
+nav, pre-filtered `?app_name=epicprod`) is the first live channel: the *Live stream* toggle
 (`?live=1`) shows live events with 30-second auto-refresh; `hours=N`
 narrows the list and its filter counts to the last N hours. Each record's log
 entry page leads with its verdict and summary, falling back to narration or
@@ -178,9 +178,9 @@ at `/logs/live-policy/` lists every known action with its declared sublevel,
 live default, current override, and effective state — overrides editable in
 place when signed in, each save itself logged (`live_policy_edit`).
 
-**Curated view.** The dashboard's epicprod-live title opens
-`/logs/epicprod-live/`: the live stream's last 24 hours (`?hours=N`, at
-most a week) as a reader wants them, in six groups, one line per event,
+**Curated view.** The dashboard's epicprod-live title and Logs >
+epicprod-live in the epicprod nav open `/logs/epicprod-live/`: the live
+stream's last 24 hours (`?hours=N`, at most a week) as a reader wants them, in six groups, one line per event,
 newest first in each, with who and why (Torre Wenaus, 2026-10-28, asking
 for considered curation in place of the raw list). The groups, in
 `monitor_app/live_curated.py`:
