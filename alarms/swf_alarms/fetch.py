@@ -64,3 +64,6 @@ class Client:
 
     def harvester_instances(self) -> dict:
         return self._get("/api/panda/harvester-instances/")
+
+    def queue_supply(self, *, waiting_hours: int = 24) -> dict:
+        return self._get("/api/panda/queue-supply/", {"waiting_hours": waiting_hours})

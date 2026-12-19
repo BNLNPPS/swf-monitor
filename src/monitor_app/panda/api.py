@@ -421,6 +421,24 @@ def harvester_instances(request):
 @api_view(['GET'])
 @authentication_classes(_AUTH)
 @permission_classes([AllowAny])
+def queue_supply(request):
+    """GET /api/panda/queue-supply/ — each queue with jobs waiting: its jobs
+    and its pilots since the last one that worked.
+
+    Query params: waiting_hours (default 24), the wait that counts as long.
+    """
+    hours, err = _int_param(request, 'waiting_hours', default=24, min_value=1)
+    if err:
+        return err
+    result = queries.queue_supply(hours)
+    if 'error' in result:
+        return Response(result, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response(result)
+
+
+@api_view(['GET'])
+@authentication_classes(_AUTH)
+@permission_classes([AllowAny])
 def activity(request):
     """GET /api/panda/activity/ — aggregate counts by task and job status.
 

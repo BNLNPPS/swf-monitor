@@ -107,3 +107,28 @@ and Production now through the existing shared feed. Only an explicit
 operator decision enables email. This prevents the 25 October OSG failure
 mode: `/var` and `/data` share a volume which filled, preventing HTCondor
 from starting even though the root volume still had free space.
+
+## Stalled production queues
+
+The `queue_stalled` detector raises one event per production queue that has
+jobs waiting in PanDA and none running, when either holds:
+
+- every pilot that ended since the last one that worked failed or was
+  cancelled: at least `min_failed_pilots` (5), the first of them at least
+  `failing_hours` (2) ago. The event carries the newest pilot's error, which
+  names the cause, such as an expired certificate at the site's compute
+  element;
+- at least `min_waiting_jobs` (20) production jobs have each waited
+  `waiting_hours` (24) or longer.
+
+Zero running alone does not raise: a site's batch system can hold pilots
+queued for many hours, and a canary job waits alone between passes. A queue
+in a declared downtime is left out. The event clears when a job runs or
+nothing waits. The watched queues are the `queues` parameter of the alarm
+entry, `alarm_queue_stalled`.
+
+The detector reads `/api/panda/queue-supply/`: each queue with jobs waiting,
+its waiting and running jobs, and its pilots (Harvester workers of the last
+14 days) since the last one that worked. Replayed over the 60 days to
+2026-12-18, the failing-pilots rule raises four times, each a queue that
+took no pilots.

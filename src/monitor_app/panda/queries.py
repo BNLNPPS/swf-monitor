@@ -284,6 +284,69 @@ def harvester_instances():
     return {'instances': rows}
 
 
+PILOT_WINDOW_DAYS = 14
+
+
+def queue_supply(waiting_hours=24):
+    """Per queue with jobs waiting in PanDA: the jobs waiting and on a slot,
+    how many production jobs have waited ``waiting_hours`` or longer, and its
+    pilots since the last one that worked (Harvester's workers of the last
+    PILOT_WINDOW_DAYS days): how many ended without working, since when, and
+    the newest one's message. A pilot worked when it ended ``finished`` or is
+    running now. Times are UTC. Read by the queue_stalled alarm."""
+    from .census import NOT_STARTED, RUNNING
+    jobs_sql = f"""
+        SELECT "computingsite" AS queue,
+               count(*) FILTER (WHERE "jobstatus" = ANY(%s)) AS waiting,
+               count(*) FILTER (WHERE "jobstatus" = ANY(%s)) AS running,
+               count(*) FILTER (WHERE "jobstatus" = ANY(%s)
+                   AND "processingtype" = 'epicproduction'
+                   AND "statechangetime" < (now() AT TIME ZONE 'UTC') - make_interval(hours => %s)
+               ) AS waiting_long
+        FROM "{PANDA_SCHEMA}"."jobsactive4"
+        GROUP BY 1
+    """
+    pilots_sql = f"""
+        WITH w AS (
+            SELECT "computingsite" AS queue, "status", "diagmessage",
+                   COALESCE("endtime", "lastupdate") AS ended
+            FROM "{PANDA_SCHEMA}"."harvester_workers"
+            WHERE "computingsite" = ANY(%s)
+              AND "submittime" > (now() AT TIME ZONE 'UTC') - make_interval(days => %s)
+        ), good AS (
+            SELECT queue, max(ended) FILTER (WHERE "status" = 'finished') AS last_worked,
+                   count(*) FILTER (WHERE "status" = 'running') AS running,
+                   count(*) FILTER (WHERE "status" = 'submitted') AS pending
+            FROM w GROUP BY queue
+        )
+        SELECT g.queue, g.last_worked, g.running, g.pending,
+               count(w.ended) AS failed, min(w.ended) AS first_failed,
+               (array_agg(w."diagmessage" ORDER BY w.ended DESC)
+                FILTER (WHERE w.ended IS NOT NULL))[1] AS message
+        FROM good g LEFT JOIN w ON w.queue = g.queue
+             AND w."status" IN ('cancelled', 'failed', 'missed')
+             AND (g.last_worked IS NULL OR w.ended > g.last_worked)
+        GROUP BY 1, 2, 3, 4
+    """
+    try:
+        with connections['panda'].cursor() as cursor:
+            cursor.execute(jobs_sql, [list(NOT_STARTED), list(RUNNING),
+                                      list(NOT_STARTED), int(waiting_hours)])
+            columns = [col[0] for col in cursor.description]
+            queues = {row[0]: row_to_dict(row, columns) for row in cursor.fetchall()}
+            queues = {name: q for name, q in queues.items() if q['waiting']}
+            cursor.execute(pilots_sql, [list(queues), PILOT_WINDOW_DAYS])
+            columns = [col[0] for col in cursor.description]
+            for row in cursor.fetchall():
+                pilots = row_to_dict(row, columns)
+                queues[pilots.pop('queue')]['pilots'] = pilots
+    except Exception as e:
+        logger.error("queue_supply failed: %s", e)
+        return {'error': str(e)}
+    return {'waiting_hours': int(waiting_hours),
+            'queues': sorted(queues.values(), key=lambda q: q['queue'])}
+
+
 def _get_task_record(jeditaskid):
     sql = f"""
         SELECT *

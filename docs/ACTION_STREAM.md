@@ -284,7 +284,7 @@ tasks) is the standing migration metric.
 ## Scheduled automation on the stream
 
 The nightly `catalog_sync` (cron 02:47 → `enqueue-ops-message.py` → ops
-agent) chains: csv catalog import → questionnaire import → association sweep
+agent) chains: questionnaire import → association sweep
 with auto-intake of direct group.EIC submissions → Rucio output snapshot →
 EVGEN assimilation → questionnaire automatch (new matches are live
 `questionnaire_match_found` events) → questionnaire match cache → progress
