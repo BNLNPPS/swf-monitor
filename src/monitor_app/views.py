@@ -20,8 +20,10 @@ from django.contrib.auth import update_session_auth_hash
 from django.contrib import messages
 from django.contrib.auth.decorators import user_passes_test
 from django.core.exceptions import PermissionDenied
+from django.utils.html import escape
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
+from . import log_names
 from .models import SystemAgent, AppLog, Run, StfFile, Subscriber, FastMonFile, PersistentState, PandaQueue, RucioEndpoint, TFSlice, Worker, RunState, SystemStateEvent, AIContent, UserPreference
 from ai.assessments import (
     AI_CONTENT_COMMENT_KEY,
@@ -50,7 +52,7 @@ from django.conf import settings as django_settings
 import html
 import logging
 import os
-import re
+from urllib.parse import quote
 
 logger = logging.getLogger(__name__)
 
@@ -840,7 +842,8 @@ def log_list(request):
 
     # Get filter parameters (for initial state)
     app_name = request.GET.get('app_name')
-    username = request.GET.get('username')
+    username = log_names.user_filter_value(
+        request.GET.get('username'), log_names.people()[0])
     levelname = request.GET.get('levelname')
 
     # Column definitions for DataTables
@@ -962,10 +965,48 @@ def log_detail(request, log_id):
     # labels, not registry names — only link to a real registered agent.
     agent_exists = SystemAgent.objects.filter(
         instance_name=log.instance_name).exists()
+    # The table of the plan rows the action changed, when it is one that does.
+    changed = None
+    if log.app_name == EPICPROD_APP_NAME and isinstance(log.extra_data, dict):
+        from pcs.plan_records import changed_rows
+        changed = changed_rows(log.extra_data, log.timestamp)
+    user = log_names.recorded_user(log.instance_name, log.extra_data)
     return render(request, 'monitor_app/log_detail.html',
                   {'log': log, 'action_description': action_desc,
-                   'detail': present_log(log),
+                   'detail': present_log(log, description=action_desc, changed=changed),
+                   'person': log_names.people()[0].get(user, user),
                    'agent_exists': agent_exists})
+
+
+def _log_records(request, skip=()):
+    """The Logs page's records under its filters, for its table and, each
+    without its own filter (``skip``), for its filters' counts."""
+    from .epicprod_logging import SUBLEVEL_ORDER, SUBLEVEL_VALUES, live_stream_q
+    queryset = AppLog.objects.all()
+    if request.GET.get('live') == '1':
+        # epicprod actions above the live threshold (live_default
+        # recommendation, overridden by the SysConfig policy). The counts
+        # take it too (Torre Wenaus, 2026-10-28: "list is right, filters is
+        # a mess").
+        queryset = queryset.filter(live_stream_q())
+    queryset = _log_window(request, queryset)
+    given = {f: request.GET.get(f) for f in (
+        'app_name', 'levelname', 'module', 'instance_name', 'username', 'sublevel')
+        if request.GET.get(f) and f not in skip}
+    for field in ('app_name', 'levelname', 'module'):
+        if field in given:
+            queryset = queryset.filter(**{field: given[field]})
+    if 'instance_name' in given:
+        queryset = queryset.filter(log_names.instance_q(given['instance_name']))
+    if 'username' in given:
+        queryset = queryset.filter(log_names.user_q(given['username']))
+    if given.get('sublevel') in SUBLEVEL_ORDER:
+        # At or above, as every channel reads importance: normal shows
+        # normal and high.
+        queryset = queryset.filter(extra_data__sublevel__in=[
+            v for v in SUBLEVEL_VALUES
+            if SUBLEVEL_ORDER[v] >= SUBLEVEL_ORDER[given['sublevel']]])
+    return queryset
 
 
 def logs_datatable_ajax(request):
@@ -973,45 +1014,15 @@ def logs_datatable_ajax(request):
     AJAX endpoint for server-side DataTables processing of logs.
     Handles pagination, searching, ordering, and filtering.
     """
-    from .utils import DataTablesProcessor, get_filter_params, apply_filters, format_datetime
+    from .utils import DataTablesProcessor, format_datetime
     from django.utils.dateparse import parse_datetime
 
     # Initialize DataTables processor
     columns = ['timestamp', 'app_name', 'instance_name', 'username', 'levelname', 'sublevel', 'message', 'module', 'funcname']
     dt = DataTablesProcessor(request, columns, default_order_column=0, default_order_direction='desc')
 
-    # Build base queryset and apply standard filters
-    queryset = AppLog.objects.all()
-    filters = get_filter_params(request, ['app_name', 'levelname', 'instance_name', 'module'])
-    queryset = apply_filters(queryset, filters)
-
-    # Handle username filter — a user appears either as the segment before
-    # the trailing numeric ID of a testbed-agent instance name, or as the
-    # requester recorded on an action-stream record (extra_data.username)
+    queryset = _log_records(request)
     username = request.GET.get('username')
-    if username:
-        queryset = queryset.filter(
-            Q(instance_name__regex=rf'-{username}-\d+$')
-            | Q(extra_data__username=username))
-    filters['username'] = username
-
-    # Importance threshold (action-stream sublevel field, in extra_data):
-    # ≥ semantics, the same way every channel consumes it — selecting
-    # 'normal' shows normal and high
-    sublevel = request.GET.get('sublevel')
-    if sublevel:
-        from .epicprod_logging import SUBLEVEL_ORDER, SUBLEVEL_VALUES
-        if sublevel in SUBLEVEL_ORDER:
-            at_or_above = [v for v in SUBLEVEL_VALUES
-                           if SUBLEVEL_ORDER[v] >= SUBLEVEL_ORDER[sublevel]]
-            queryset = queryset.filter(extra_data__sublevel__in=at_or_above)
-
-    # Live stream mode: epicprod actions above the live threshold
-    # (live_default recommendation, overridden by the SysConfig policy).
-    if request.GET.get('live') == '1':
-        from .epicprod_logging import live_stream_q
-        queryset = queryset.filter(live_stream_q())
-    queryset = _log_window(request, queryset)
 
     # Handle time range filters
     start_time = request.GET.get('start_time')
@@ -1036,6 +1047,7 @@ def logs_datatable_ajax(request):
 
     # Format data for DataTables
     data = []
+    names = log_names.people()[0]
     guard_ranks = None
     for log in logs:
         timestamp_str = format_datetime(log.timestamp)
@@ -1044,11 +1056,10 @@ def logs_datatable_ajax(request):
 
         # Create filter-preserving links
         app_filter_url = f"?app_name={log.app_name}"
-        if filters['username']:
-            app_filter_url += f"&username={filters['username']}"
+        if username:
+            app_filter_url += f"&username={quote(username)}"
         app_name_link = f'<a href="{app_filter_url}">{log.app_name}</a>'
 
-        # Instance name displayed but not filterable (too many entries)
         instance_name_display = log.instance_name
 
         # Use plain text level (consistent with other views)
@@ -1061,14 +1072,12 @@ def logs_datatable_ajax(request):
             if guard_ranks is None:
                 guard_ranks = exclusion_ranks()
             full_message = node_guard_text(site_node_guard_fields(log.extra_data, guard_ranks))
-        message = full_message[:200] + '...' if len(full_message) > 200 else full_message
+        message = escape(full_message[:200] + '...' if len(full_message) > 200 else full_message)
         func_display = f"{log.funcname}:{log.lineno}"
         extra = log.extra_data if isinstance(log.extra_data, dict) else {}
         sublevel_display = extra.get('sublevel', '')
-        username_display = extra.get('username', '')
-        if not username_display:
-            m = re.search(r'-([^-]+)-\d+$', log.instance_name or '')
-            username_display = m.group(1) if m else ''
+        user = log_names.recorded_user(log.instance_name, extra)
+        username_display = escape(names.get(user, user))
 
         from .cell_fmt import fill_cell
         data.append([
@@ -1082,116 +1091,46 @@ def logs_datatable_ajax(request):
 
 def get_log_filter_counts(request):
     """
-    AJAX endpoint that returns dynamic filter options with counts.
-    Only shows options that have >0 matches in the current filtered dataset.
+    AJAX endpoint for the Logs page's filter options: each filter's values
+    with the number of records, under the other filters in force, that the
+    value selects. Users and instances are grouped as log_names groups them.
     """
-    from .utils import apply_filters, get_filter_counts, get_filter_params
     from django.db.models import Count
-    import re
+    from .epicprod_logging import SUBLEVEL_VALUES
 
-    # Get current filters for actual model fields only
-    current_filters = get_filter_params(
-        request, ['app_name', 'levelname', 'instance_name', 'module'])
-    username = request.GET.get('username')
-    sublevel = request.GET.get('sublevel')
+    def counted(field, *values):
+        return (_log_records(request, skip=(field,)).order_by()
+                .values_list(*values).annotate(count=Count('id')))
 
-    # Build base queryset with username/threshold filters applied if set
-    from .epicprod_logging import SUBLEVEL_ORDER, SUBLEVEL_VALUES
-    at_or_above = ([v for v in SUBLEVEL_VALUES
-                    if SUBLEVEL_ORDER[v] >= SUBLEVEL_ORDER[sublevel]]
-                   if sublevel in SUBLEVEL_ORDER else None)
-    # The live stream's filters count what its list shows, the live rows,
-    # not every record of the app (Torre Wenaus, 2026-10-28: "list is right,
-    # filters is a mess").
-    def rows():
-        if request.GET.get('live') == '1':
-            from .epicprod_logging import live_stream_q
-            return AppLog.objects.filter(live_stream_q())
-        return AppLog.objects.all()
+    filter_counts = {
+        field: sorted(((v, n) for v, n in counted(field, field) if v is not None),
+                      key=lambda i: (-i[1], i[0]))
+        for field in ('app_name', 'levelname', 'module')}
+    filter_counts['instance_name'] = log_names.grouped(
+        (escape(log_names.instance_label(app, instance)), n)
+        for app, instance, n in counted('instance_name', 'app_name', 'instance_name'))
 
-    base_queryset = _log_window(request, rows())
-    if username:
-        base_queryset = base_queryset.filter(
-            Q(instance_name__regex=rf'-{username}-\d+$')
-            | Q(extra_data__username=username))
-    if at_or_above:
-        base_queryset = base_queryset.filter(extra_data__sublevel__in=at_or_above)
-
-    # Use standard utility for the model-field counts
-    # NOTE: current_filters only contains model fields, not username/sublevel
-    filter_counts = get_filter_counts(
-        base_queryset, ['app_name', 'levelname', 'instance_name', 'module'],
-        current_filters)
-    # Instance names are high-cardinality — offer the top 25 by count; the
-    # list recomputes against the active filters, so it narrows as they bind.
-    filter_counts['instance_name'] = filter_counts['instance_name'][:25]
-
-    # Importance-threshold counts (action-stream sublevel field, in
-    # extra_data): apply the other filters, never the threshold itself.
-    # Cumulative — each option counts events at or above it, matching the
-    # ≥ filter semantics (normal shows normal and high).
-    qs_for_sublevel = rows()
-    if username:
-        qs_for_sublevel = qs_for_sublevel.filter(
-            instance_name__regex=rf'-{username}-\d+$')
-    qs_for_sublevel = apply_filters(qs_for_sublevel, current_filters)
-    per_class = {
-        item['extra_data__sublevel']: item['count']
-        for item in (qs_for_sublevel
-                     .filter(extra_data__sublevel__in=SUBLEVEL_VALUES)
-                     .values('extra_data__sublevel')
-                     .annotate(count=Count('id')))
-    }
-    threshold_counts = []
-    running = 0
-    for v in SUBLEVEL_VALUES:  # ordered high → low
+    # Cumulative, as the threshold selects: normal counts normal and high.
+    per_class = dict(counted('sublevel', 'extra_data__sublevel'))
+    filter_counts['sublevel'], running = [], 0
+    for v in SUBLEVEL_VALUES:  # ordered high to low
         running += per_class.get(v, 0)
         if running:
-            threshold_counts.append((v, running))
-    filter_counts['sublevel'] = threshold_counts
+            filter_counts['sublevel'].append((v, running))
 
-    # Username counts: apply every other filter, never the username itself.
-    # A user appears either parsed from a testbed-agent instance name or as
-    # the requester on an action-stream record (extra_data.username) — the
-    # two sources are disjoint (action instances are 'ops-agent'/'web'/'mcp',
-    # which never match the agent pattern).
-    username_pattern = re.compile(r'-([^-]+)-\d+$')
-    qs_for_username = apply_filters(rows(), current_filters)
-    if at_or_above:
-        qs_for_username = qs_for_username.filter(
-            extra_data__sublevel__in=at_or_above)
-
-    username_counts = {}
-    for item in qs_for_username.values('instance_name').annotate(count=Count('id')):
-        match = username_pattern.search(item['instance_name'])
-        if match:
-            uname = match.group(1)
-            username_counts[uname] = username_counts.get(uname, 0) + item['count']
-    for item in (qs_for_username
-                 .exclude(extra_data__username__isnull=True)
-                 .exclude(extra_data__username='')
-                 .values('extra_data__username')
-                 .annotate(count=Count('id'))):
-        uname = item['extra_data__username']
-        username_counts[uname] = username_counts.get(uname, 0) + item['count']
-
-    # Convert to sorted list of tuples (matching expected format)
-    filter_counts['username'] = sorted(username_counts.items(), key=lambda x: (-x[1], x[0]))
-    if request.GET.get('live') == '1':
-        # The live stream offers its busiest sources, not every one.
-        filter_counts['username'] = filter_counts['username'][:15]
-        filter_counts['instance_name'] = filter_counts['instance_name'][:15]
-
-    # Add username/sublevel to current_filters for UI state (after utility call)
-    current_filters['username'] = username
-    current_filters['sublevel'] = sublevel
+    names = log_names.people()[0]
+    users = []
+    for instance, username, n in counted('username', 'instance_name', 'extra_data__username'):
+        user = log_names.recorded_user(instance, {'username': username})
+        if user:
+            users.append((escape(log_names.user_label(user, names, agent=not username)), n))
+    filter_counts['username'] = log_names.grouped(users)
 
     return JsonResponse({
         'filter_counts': filter_counts,
-        'current_filters': current_filters
+        'current_filters': {f: request.GET.get(f) for f in (
+            'app_name', 'levelname', 'instance_name', 'module', 'username', 'sublevel')},
     })
-
-
 
 
 class LogSummaryView(generics.ListAPIView):

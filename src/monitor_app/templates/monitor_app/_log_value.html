@@ -11,10 +11,10 @@
   <li>{% include 'monitor_app/_log_value.html' with value=item only %}</li>
   {% empty %}<li>None</li>{% endfor %}
 </ul>
-{% elif value.link == 'execution_id' %}
-<a href="{% url 'monitor_app:workflow_execution_detail' value.text %}">{{ value.text }}</a>
-{% elif value.link == 'run_id' %}
-<a href="{% url 'monitor_app:run_detail' value.text %}">{{ value.text }}</a>
+{% elif value.kind == 'inline' %}
+{% for item in value.items %}{% if item.href %}<a href="{{ item.href }}">{{ item.text }}</a>{% else %}{{ item.text }}{% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}
+{% elif value.href %}
+<a href="{{ value.href }}">{{ value.text }}</a>
 {% else %}
 <span class="log-value-text">{{ value.text|urlize }}</span>
 {% endif %}

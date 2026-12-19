@@ -164,19 +164,49 @@ Rules of the road:
 
 **Operators.** The Logs page (`/logs/`, Logs > Full log in the epicprod
 nav, pre-filtered `?app_name=epicprod`) is the first live channel: the *Live stream* toggle
-(`?live=1`) shows live events with 30-second auto-refresh; `hours=N`
-narrows the list and its filter counts to the last N hours. Each record's log
-entry page leads with its verdict and summary, falling back to narration or
-the log message when no summary was recorded. Timestamp, origin, subject,
-requester and duration form a compact metadata line. Distinct reasons and
-narration follow the summary; reported fields use labelled values and lists.
-Repeated summary/narration is shown once. The action definition, source and
-process identifiers, original message and complete recorded data remain in
-expandable technical details. Rendering does not change the stored record. The
-[live-policy page](../src/monitor_app/templates/monitor_app/live_policy.html)
+(`?live=1`, Logs > All live records) shows live events with 30-second
+auto-refresh; `hours=N` narrows the list and its filter counts to the last N
+hours. The [live-policy page](../src/monitor_app/templates/monitor_app/live_policy.html)
 at `/logs/live-policy/` lists every known action with its declared sublevel,
 live default, current override, and effective state — overrides editable in
 place when signed in, each save itself logged (`live_policy_edit`).
+
+**The Logs page's filters.** A record's user and instance are free text as
+the writer gave them. The User and Instance filters group them when the page
+reads them (`monitor_app/log_names.py`); the records are unchanged, and a
+filter's count is the number of records it lists.
+
+- User: a person, whatever login recorded the action, by the account's full
+  name and the System page's `panda_user_equivalences` (a person's name to
+  the logins); then AI sessions, Automation (crons, sweeps, watches,
+  reporters) and Other, the names that match none of these. A link with a
+  login (`?username=wenaus`) selects the person; any other recorded name
+  selects its own records exactly.
+- Instance: the standing components of the action stream (`COMPONENTS`, to
+  which a new component is added), with every other instance under Sessions
+  and one-off tools; a testbed agent without the process number its name
+  ends in, one entry for all its restarts. A full instance name in a link
+  selects that process alone.
+
+**The record page.** `/logs/<id>/` leads with what happened: the record's
+title, its one-line message, or the action's name over a longer summary. A
+record whose message is only the action's name shows the catalog's
+description of the action. The line below gives the time, the person, the
+subject, the component and the duration, with links to the person's records,
+the subject's page and the component's records; an `ok` outcome and the INFO
+level are not shown. Fields follow, each task, job, queue and record number
+linked to its page (`monitor_app/log_links.py`). A field the heading already
+states is left out, and the counts that are zero share one line. The original
+message, source and complete recorded data are under Original record.
+Rendering does not change the stored record.
+
+A record of a campaign-plan change (`campaign_plan_convener_set`,
+`campaign_plan_set`) lists the plan rows changed, each with its physics
+configuration, what was set and a link to its row on the plan
+(`pcs/plan_records.py` in swf-epicprod). The values come from the campaign's
+recommendation history and plan. A record written before the row labels were
+recorded (2026-12-18) is matched to the save by its time, and its rows are
+listed only when their number agrees with the record's count.
 
 **Curated view.** The dashboard's epicprod-live title and Logs >
 epicprod-live in the epicprod nav open `/logs/epicprod-live/`: the live

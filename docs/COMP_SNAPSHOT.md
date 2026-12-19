@@ -515,8 +515,8 @@ the control room: it shows what is live now, and `live.link` opens the
 last day curated (`logs/epicprod-live/`, ACTION_STREAM.md, Curated view;
 Torre Wenaus, 2026-10-28), which links on to the logs page's live view,
 `logs/?app_name=epicprod&live=1`, the complete history, whose filters
-count the live rows it lists, not every record of the app, offering the
-busiest 15 users and instances, and whose table fits the page, never
+count the live rows it lists, not every record of the app (ACTION_STREAM.md,
+The Logs page's filters), and whose table fits the page, never
 scrolling sideways. The items are records of the epicprod
 live stream (`live_stream_q`, ACTION_STREAM.md) at level WARNING, ERROR
 or CRITICAL from the last 12 hours, newest first, every one the rules

@@ -979,8 +979,9 @@
         <div class="dropdown">
             <button class="dropbtn{% if active_nav.logs or active_nav.epicprod_live %} nav-active{% endif %}">Logs</button>
             <div class="dropdown-content">
-                <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod" class="{% if active_nav.logs %}nav-active{% endif %}">Full log</a>
+                <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod" class="{% if active_nav.logs and request.GET.live != '1' %}nav-active{% endif %}">Full log</a>
                 <a href="{% url 'monitor_app:epicprod_live' %}" class="{% if active_nav.epicprod_live %}nav-active{% endif %}">epicprod-live</a>
+                <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod&amp;live=1" class="{% if active_nav.logs and request.GET.live == '1' %}nav-active{% endif %}">All live records</a>
             </div>
         </div>
         </span>
@@ -1344,6 +1345,16 @@ function applyNavMode(mode) {
             });
           });
           scheduleTableFrameUpdate();
+          // A link to a table row (#id) lands on the row where the sort and
+          // the frame have put it.
+          const row = location.hash && document.getElementById(
+            decodeURIComponent(location.hash.slice(1)));
+          if (row && row.matches('table.swf-sortable tr')) {
+            setTimeout(function () {
+              row.scrollIntoView({block: 'center'});
+              row.classList.add('table-warning');
+            }, 100);
+          }
         });
         $(document).on('draw.dt column-sizing.dt', scheduleTableFrameUpdate);
         window.addEventListener('resize', scheduleTableFrameUpdate);

@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 {% load swf_fmt humanize %}
 
-{% block title %}{{ detail.title }} · Log {{ log.id }}{% endblock %}
+{% block title %}{{ detail.headline|truncatechars:80 }} · Log {{ log.id }}{% endblock %}
 
 {% block content %}
 <style>
@@ -11,8 +11,7 @@
   .log-heading h2 { margin: 0; font-size: 1.5rem; }
   .log-state { display: inline-block; border-radius: .25rem; padding: .15rem .5rem; font-weight: 600; }
   .log-meta { margin-bottom: 1rem; }
-  .log-summary { border-left: .25rem solid #6c757d; padding: .1rem 1rem; margin: 0 0 1rem; }
-  .log-summary h3, .log-detail h3 { font-size: 1.1rem; margin: 0 0 .4rem; }
+  .log-detail h3 { font-size: 1.1rem; margin: 0 0 .4rem; }
   .log-prose, .log-value-text { white-space: pre-wrap; overflow-wrap: anywhere; }
   .log-prose { margin: 0; line-height: 1.6; }
   .log-passage { margin-bottom: 1rem; }
@@ -31,25 +30,24 @@
 <article class="container-fluid log-detail">
   <header>
     <div class="log-heading">
-      <h2>{{ detail.title }} {% if detail.state %}<span class="log-state {{ detail.state|state_class }}">{{ detail.state|state_label }}</span>{% endif %}</h2>
-      <a href="{% url 'monitor_app:log_list' %}?app_name={{ log.app_name|urlencode }}&amp;instance_name={{ log.instance_name|urlencode }}" class="btn btn-secondary btn-sm">Back to logs</a>
+      <div>
+        {% if detail.kind %}<div class="text-muted">{{ detail.kind }}</div>{% endif %}
+        <h2>{{ detail.headline }}{% if detail.state %} <span class="log-state {{ detail.state|state_class }}">{{ detail.state|state_label }}</span>{% endif %}</h2>
+      </div>
+      <a href="{% url 'monitor_app:log_list' %}?app_name={{ log.app_name|urlencode }}" class="btn btn-secondary btn-sm">Back to logs</a>
     </div>
     <div class="log-meta">
       <span>{{ log.timestamp|fmt_dt }} ({{ log.timestamp|naturaltime }})</span>
-      <span class="log-state {{ log.levelname|state_class }}" title="{{ log.levelname|state_title }}">{{ log.levelname }}</span>
-      <a href="{% url 'monitor_app:log_list' %}?app_name={{ log.app_name|urlencode }}">{{ log.app_name }}</a>
-      {% if agent_exists %}<a href="{% url 'monitor_app:agent_detail' log.instance_name %}">{{ log.instance_name }}</a>{% else %}<span>{{ log.instance_name }}</span>{% endif %}
-      {% if detail.subject %}<span>{% if detail.subject_type %}{{ detail.subject_type }}: {% endif %}{{ detail.subject }}</span>{% endif %}
-      {% if detail.username %}<span>By {{ detail.username }}</span>{% endif %}
+      {% if log.levelname != 'INFO' %}<span class="log-state {{ log.levelname|state_class }}" title="{{ log.levelname|state_title }}">{{ log.levelname }}</span>{% endif %}
+      {% if person %}<span>by <a href="{% url 'monitor_app:log_list' %}?app_name={{ log.app_name|urlencode }}&amp;username={{ person|urlencode }}" title="{{ detail.username }}: the records under this name">{{ person }}</a></span>{% endif %}
+      {% if detail.subject %}<span>{% if detail.subject_type %}{{ detail.subject_type }}: {% endif %}{% if detail.subject_href %}<a href="{{ detail.subject_href }}">{{ detail.subject }}</a>{% else %}{{ detail.subject }}{% endif %}</span>{% endif %}
+      <span>{% if log.app_name != 'epicprod' %}{{ log.app_name }} · {% endif %}<a href="{% if agent_exists %}{% url 'monitor_app:agent_detail' log.instance_name %}{% else %}{% url 'monitor_app:log_list' %}?app_name={{ log.app_name|urlencode }}&amp;instance_name={{ log.instance_name|urlencode }}{% endif %}">{{ log.instance_name }}</a></span>
       {% if detail.duration %}<span>{{ detail.duration }}</span>{% endif %}
       <span>Log {{ log.id }}</span>
     </div>
   </header>
 
-  <section class="log-summary" aria-labelledby="log-summary-title">
-    <h3 id="log-summary-title">Summary</h3>
-    <p class="log-prose">{{ detail.summary|urlize }}</p>
-  </section>
+  {% if detail.text %}<p class="log-prose mb-3">{{ detail.text|urlize }}</p>{% endif %}
 
   {% for passage in detail.passages %}
   <section class="log-passage">
@@ -58,9 +56,25 @@
   </section>
   {% endfor %}
 
+  {% if detail.changed.rows or detail.changed.note %}
+  <section aria-label="What changed">
+    {% if detail.changed.title %}<h3>{{ detail.changed.title }}</h3>{% endif %}
+    {% if detail.changed.note %}<p>{{ detail.changed.note }}</p>{% endif %}
+    {% if detail.changed.rows %}
+    <table class="table table-striped table-bordered table-sm align-middle w-auto">
+      <thead><tr>{% for column in detail.changed.columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+      <tbody>
+        {% for row in detail.changed.rows %}
+        <tr>{% for cell in row %}<td>{% if cell.href %}<a href="{{ cell.href }}">{{ cell.text }}</a>{% else %}{{ cell.text }}{% endif %}</td>{% endfor %}</tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+  {% endif %}
+
   {% if detail.fields %}
-  <section aria-labelledby="log-findings-title">
-    <h3 id="log-findings-title">Reported details</h3>
+  <section aria-label="Details">
     <dl class="log-fields">
       {% for item in detail.fields %}
       <dt>{{ item.label }}</dt>
@@ -71,7 +85,7 @@
   {% endif %}
 
   <details class="log-technical">
-    <summary>Technical details and original record</summary>
+    <summary>Original record</summary>
     {% if action_description %}<h3>About this action</h3><p>{{ action_description }}</p>{% endif %}
     <dl class="log-fields">
       <dt>Original message</dt><dd class="log-value-text">{{ log.message }}</dd>
