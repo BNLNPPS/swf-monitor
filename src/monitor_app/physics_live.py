@@ -61,13 +61,17 @@ def _request_line(extra, req):
         registered = (req.data or {}).get('registered_sample') or {}
         detail.extend([sample or registered.get('did'), req.gen_config or fields.get('generator'),
                        f'{req.nevents:,} events' if req.nevents else ''])
-    # As in the PCS catalog, retain a contact's login alongside any working groups.
+    # Keep the @ to distinguish email requestors from group names.
     requestor = extra.get('requestor') or (req.requestor if req else '')
     contacts = [s.strip() for s in requestor.split(';') if s.strip()]
     if names:
         contacts = [s for s in contacts if '@' in s]
-    groups = list(dict.fromkeys(GROUP_CODES.get(s, s.partition('@')[0])
-                                for s in names + contacts))
+    groups = []
+    for name in names + contacts:
+        local, marker, _ = name.partition('@')
+        label = GROUP_CODES.get(name, local + marker)
+        if label not in groups:
+            groups.append(label)
     return dict(label=f"Request {extra['subject_key']}", groups=groups,
                 detail=' · '.join(filter(None, detail)))
 

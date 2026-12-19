@@ -34,11 +34,11 @@ def test_requestor_login_remains_filterable_alongside_working_groups():
     req = SimpleNamespace(requestor='ana@example.org', gen_config='', nevents=None,
                           data={'pwgs': ['Inclusive']})
     record1 = record(1, 'prodrequest_compose', subject_type='prod_request', subject_key='1')
-    for data, expected in [(req.data, ['INCLUSIVE', 'ana']), ({}, ['ana'])]:
+    for data, expected in [(req.data, ['INCLUSIVE', 'ana@']), ({}, ['ana@'])]:
         req.data = data
         rows = list(_lines([record1], {'1': req}, {}))
         assert rows[0]['groups'] == expected
-        assert InclusiveFilter(QueryDict('f=group:ana')).apply(rows, FACETS) == rows
+        assert InclusiveFilter(QueryDict('f=group:ana%40')).apply(rows, FACETS) == rows
 
 
 def test_filter_uses_latest_choice_per_group_including_clears():

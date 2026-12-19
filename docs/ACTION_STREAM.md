@@ -251,8 +251,8 @@ later clear supersedes an earlier choice. Campaign decisions have their
 own rows. Both use the same PCS history lookup and configuration links
 as the record page. A save with incomplete history retains a link to
 the original record. Requests carry their PCS descriptions and link to
-the request list. Group or requestor uses the local part of an email
-address, as in the PCS in-flight view. Arrivals report files registered
+the request list. Group or requestor shows an email address through
+the @, for example `ana@`. Arrivals report files registered
 by location. The time is the sweep's log time. A file count alone cannot
 establish sample completion. The timestamp on every row opens its source.
 
