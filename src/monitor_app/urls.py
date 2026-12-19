@@ -1,5 +1,6 @@
 from django.urls import path, include
 from . import alarm_views
+from .physics_live import physics_live
 from .viewdir.user_admin import user_admin_page
 from .views import (
     home,
@@ -187,6 +188,7 @@ urlpatterns = [
     path('logs/', log_list, name='log_list'),
     path('logs/live-policy/', live_policy, name='live_policy'),
     path('logs/epicprod-live/', epicprod_live, name='epicprod_live'),
+    path('logs/physics-live/', physics_live, name='physics_live'),
     path('logs/<int:log_id>/', log_detail, name='log_detail'),
     path('logs/datatable/', logs_datatable_ajax, name='logs_datatable_ajax'),
     path('logs/filter-counts/', get_log_filter_counts, name='log_filter_counts'),

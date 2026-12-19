@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}physics-live{% endblock %}
+{% block content %}
+<style>
+.physics-live h2 { font-size:1.6rem; margin:0; }
+.physics-live .window { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; }
+.physics-live table { width:100%; table-layout:fixed; }
+.physics-live th, .physics-live td { overflow-wrap:anywhere; }
+.physics-live .when { width:9rem; }
+.physics-live .what { width:12rem; }
+.physics-live .group { width:10rem; }
+.physics-live .who { width:11rem; }
+.physics-live .subject { font-weight:600; margin-right:.4rem; }
+.physics-live .choice { font-weight:600; }
+.physics-live .keep { color:#146340; }
+.physics-live .defer { color:#855600; }
+.physics-live .retire { color:#763969; }
+@media (max-width:960px) {
+  .physics-live table { table-layout:auto; }
+  .physics-live .sample { min-width:16rem; }
+}
+</style>
+<div class="container-fluid physics-live">
+  <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
+    <h2>physics-live</h2>
+    <nav class="window" aria-label="Time window">
+      <a class="btn btn-sm btn-outline-primary{% if hours == 24 %} active{% endif %}" data-hours="24" href="{% querystring hours=24 %}">Last 24 hours</a>
+      <a class="btn btn-sm btn-outline-primary{% if hours == 168 %} active{% endif %}" data-hours="168" href="{% querystring hours=168 %}">Last 7 days</a>
+    </nav>
+    <span>Since {{ since|date:"M j, H:i" }} ET</span>
+  </div>
+  <p class="mb-2">Each group’s latest recommendation per configuration and campaign is shown for this period.
+    Plan decisions appear separately. Select a time to see the original record.</p>
+  {% include 'monitor_app/_inclusive_filter.html' %}
+  {% if lines %}
+  <table class="table table-striped table-bordered table-sm align-middle swf-sortable">
+    <thead><tr>
+      <th class="when">Time ET</th><th class="what">Activity</th>
+      <th class="sample">Sample or request</th><th class="group">Group or requestor</th><th class="who">Who</th>
+    </tr></thead>
+    <tbody>
+      {% for row in lines %}
+      <tr data-if="{{ row.if_attr }}"{% if row.if_hidden %} class="swf-if-hidden"{% endif %}>
+        <td data-order="{{ row.at|date:'U' }}"><a href="{% url 'monitor_app:log_detail' row.id %}">{{ row.at|date:"m-d H:i" }}</a></td>
+        <td>{{ row.activity }}
+          {% if row.recommendation %}<br><span class="choice {{ row.recommendation }}">{{ row.recommendation|capfirst }}</span>{% endif %}
+          {% if row.disposition %}<br><strong>{{ row.disposition|capfirst }}</strong>{% endif %}
+        </td>
+        <td class="sample">
+          {% if row.href %}<a class="subject" href="{{ row.href }}">{{ row.label }}</a>{% else %}<span class="subject">{{ row.label }}</span>{% endif %}
+          {{ row.detail }}
+          {% if row.plan %}<a class="ms-1 text-nowrap" href="{{ row.plan }}">{{ row.campaign }} plan</a>
+          {% elif row.campaign %}<span class="ms-1 text-muted">{{ row.campaign }}</span>{% endif %}
+        </td>
+        <td>{{ row.groups|join:", " }}</td>
+        <td>{{ row.who }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+    <p>No physics updates in this period.</p>
+  {% endif %}
+</div>
+<script>
+  // The checklist and search update the URL without reloading the page.
+  document.addEventListener('swf-if-change', function () {
+    document.querySelectorAll('.physics-live a[data-hours]').forEach(function (link) {
+      const url = new URL(location.href);
+      url.searchParams.set('hours', link.dataset.hours);
+      link.href = url.href;
+    });
+  });
+</script>
+{% endblock %}

@@ -237,6 +237,25 @@ idle move behind a Move, the guard's pause request behind a Pause), and
 OSG's fair-share hold, which Production now carries. The page links to the
 live stream view, which keeps every record.
 
+**Physics view.** Logs > physics-live (`/logs/physics-live/`) reads the
+same epicprod action records independently of the operations live policy.
+The page selects successful actions by their scientific content
+(`monitor_app/physics_live.py`). This includes request reviews and
+nonempty Rucio arrivals even when they carry `live_default=false`.
+Changing the live policy leaves the physics view unchanged. The window
+defaults to 24 hours and accepts `hours` from 1 through 168.
+
+The Recommendation checklist selects the latest recommendation in the
+window for each campaign, working group and physics configuration. A
+later clear supersedes an earlier choice. Campaign decisions have their
+own rows. Both use the same PCS history lookup and configuration links
+as the record page. A save with incomplete history retains a link to
+the original record. Requests carry their PCS descriptions and link to
+the request list. Group or requestor uses the local part of an email
+address, as in the PCS in-flight view. Arrivals report files registered
+by location. The time is the sweep's log time. A file count alone cannot
+establish sample completion. The timestamp on every row opens its source.
+
 **Mattermost.** The `#epicprod-live` channel is fed by the publisher
 (`manage.py publish_epicprod_live`, systemd unit `swf-epicprod-live`) — a
 polling tailer that posts one compact message per live event: timestamp,

@@ -230,6 +230,7 @@ def _active_nav(request):
         },
         'logs': namespace == 'monitor_app' and url_name in log_names,
         'epicprod_live': namespace == 'monitor_app' and url_name == 'epicprod_live',
+        'physics_live': namespace == 'monitor_app' and url_name == 'physics_live',
         'database': namespace == 'monitor_app' and url_name in database_names,
         'state': namespace == 'monitor_app' and url_name == 'persistent_state',
         'panda_rucio': namespace == 'monitor_app' and url_name in panda_rucio_names,
