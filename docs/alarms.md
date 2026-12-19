@@ -132,3 +132,24 @@ its waiting and running jobs, and its pilots (Harvester workers of the last
 14 days) since the last one that worked. Replayed over the 60 days to
 2026-12-18, the failing-pilots rule raises four times, each a queue that
 took no pilots.
+
+## Certificate expiry
+
+The `tls_cert_expiry` detector raises a ping for a host certificate that is
+within `warn_days` (7) of expiry, expired, unreadable, or served without its
+intermediate. It covers two sets, each a parameter of the alarm entry,
+`alarm_tls_cert_expiry`:
+
+- `hosts`: the PanDA, OSG and monitor service hosts and the storage doors,
+  read by the detector itself on every run;
+- `compute_elements`: the compute elements of the sites pilots are submitted
+  to, JLab (`osg-ce-2.jlab.org:9619`) and GREX
+  (`grex-osg-ce-01.hpc.umanitoba.ca:9619`). The harvester reporter on
+  pandaharvester01 reads them hourly
+  ([HARVESTER_REPORTER.md](HARVESTER_REPORTER.md)), and the detector judges
+  its record. One with no good reading for `compute_element_stale_hours`
+  (24) is reported as unreadable.
+
+To cover another compute element, add it to `COMPUTE_ELEMENTS` in
+`scripts/harvester-reporter.py`, install the reporter, and add it to the
+alarm's `compute_elements` parameter.

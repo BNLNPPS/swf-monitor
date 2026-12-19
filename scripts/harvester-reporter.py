@@ -8,7 +8,8 @@ last attempt), the workers it submitted and for which jobs, the worker
 counts the submitter last read, the waiting-worker limit the worker
 adjuster last applied; every failed call to the PanDA server by
 daemon, call and error class; the age of every harvester log; the
-harvester's process count; and, from the harvester's own database and its
+harvester's process count; the expiry of each site compute element's
+certificate; and, from the harvester's own database and its
 condor logs, its launch limits per queue, its workers now, the workers
 that ended in the interval with the batch system's reason for each that
 did not finish, and its service metrics.
@@ -38,6 +39,7 @@ import os
 import re
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import time
@@ -66,6 +68,18 @@ CALL_LOGS = (('communicator', os.path.join(LOG_DIR, 'panda-communicator.log')),
              ('propagator', os.path.join(LOG_DIR, 'panda-propagator.log')))
 DEFAULT_STATE = os.path.expanduser('~/.swf-harvester-reporter')
 POST_TIMEOUT_S = 30
+# The site compute elements whose host certificate is read, and the one
+# record that carries them: the host whose harvester submits to them. Some
+# sites admit only that host to the port.
+COMPUTE_ELEMENTS = ('osg-ce-2.jlab.org:9619', 'grex-osg-ce-01.hpc.umanitoba.ca:9619')
+COMPUTE_ELEMENT_HOST = 'pandaharvester01'
+CE_READ_EVERY_S = 3600
+CE_TIMEOUT_S = 15
+# HTCondor's wire values (condor_commands.h, condor_auth.h, condor_auth_ssl.h).
+CEDAR_AUTHENTICATE, CEDAR_NOP_READ = 60010, 60020
+CEDAR_AUTH_SSL = 256
+CEDAR_OK, CEDAR_RECEIVING = 0, 2
+CEDAR_MAX_MESSAGE = 1024 * 1024
 BUFFER_KEEP = 48
 # A run reads at most this much of one log; more is skipped and flagged.
 MAX_READ_BYTES = 64 * 1024 * 1024
@@ -739,10 +753,119 @@ def disk_health():
     return {'volumes': volumes}
 
 
+# ── Compute element certificates ─────────────────────────────────────────
+
+class CedarSocket:
+    """HTCondor's message framing, unencrypted: a last-packet byte, a
+    four-byte length, the body; an integer is eight bytes, big-endian."""
+
+    def __init__(self, host, port):
+        self.sock = socket.create_connection((host, port), CE_TIMEOUT_S)
+
+    def close(self):
+        self.sock.close()
+
+    def send(self, *parts):
+        body = b''.join(struct.pack('!q', p) if isinstance(p, int) else p for p in parts)
+        self.sock.sendall(struct.pack('!BI', 1, len(body)) + body)
+
+    def _exactly(self, size):
+        data = b''
+        while len(data) < size:
+            chunk = self.sock.recv(size - len(data))
+            if not chunk:
+                raise OSError('the compute element closed the connection')
+            data += chunk
+        return data
+
+    def receive(self):
+        message, last = b'', 0
+        while not last:
+            last, size = struct.unpack('!BI', self._exactly(5))
+            if len(message) + size > CEDAR_MAX_MESSAGE:
+                raise OSError('oversized message from the compute element')
+            message += self._exactly(size)
+        return message
+
+
+def ce_certificate(host, port):
+    """The certificate (DER) a compute element presents. HTCondor carries
+    the TLS handshake inside its own messages, so a plain TLS client cannot
+    read it. The certificate is read unverified, expired or not, and the
+    connection closed once it is in hand; no credential is sent."""
+    peer = CedarSocket(host, port)
+    try:
+        policy = ('Command = {0}'.format(CEDAR_NOP_READ),
+                  'AuthCommand = {0}'.format(CEDAR_NOP_READ),
+                  'AuthMethods = "SSL"', 'AuthMethodsList = "SSL"',
+                  'Authentication = "REQUIRED"', 'Encryption = "OPTIONAL"',
+                  'Integrity = "OPTIONAL"', 'CryptoMethods = "AES"',
+                  'CryptoMethodsList = "AES"', 'OutgoingNegotiation = "REQUIRED"',
+                  'Enact = "NO"', 'NewSession = "YES"', 'NegotiatedSession = true',
+                  'SessionDuration = "60"', 'SessionLease = 60', 'Subsystem = "TOOL"',
+                  'RemoteVersion = "$CondorVersion: 25.0.14 2026-08-30 BuildID: 947353 $"')
+        # The trailing pair of empty strings are the ad's two type names.
+        peer.send(CEDAR_AUTHENTICATE, len(policy),
+                  b''.join(line.encode() + b'\0' for line in policy) + b'\0\0')
+        peer.receive()
+        peer.send(CEDAR_AUTH_SSL)
+        if struct.unpack('!q', peer.receive()[:8])[0] != CEDAR_AUTH_SSL:
+            raise OSError('the compute element does not offer certificate authentication')
+        if struct.unpack('!q', peer.receive()[:8])[0] != CEDAR_OK:
+            raise OSError('the compute element cannot present its certificate')
+        peer.send(CEDAR_OK)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
+        tls = context.wrap_bio(incoming, outgoing, server_hostname=host)
+        for _ in range(12):
+            try:
+                tls.do_handshake()
+                return tls.getpeercert(True)
+            except ssl.SSLWantReadError:
+                pass
+            flight = outgoing.read()
+            peer.send(CEDAR_RECEIVING, len(flight), flight)
+            answer = peer.receive()
+            size = struct.unpack('!q', answer[8:16])[0]
+            incoming.write(answer[16:16 + size])
+        raise OSError('the TLS handshake did not finish')
+    finally:
+        peer.close()
+
+
+def compute_elements(kept):
+    """Per compute element, its certificate's expiry and issuer, read at
+    most once an hour; ``kept`` is the state map, updated in place. A read
+    that fails leaves the last good reading with the error beside it."""
+    for target in [t for t in kept if t not in COMPUTE_ELEMENTS]:
+        del kept[target]
+    for target in COMPUTE_ELEMENTS:
+        entry = kept.setdefault(target, {})
+        if time.time() - entry.get('tried', 0) < CE_READ_EVERY_S:
+            continue
+        entry['tried'] = int(time.time())
+        host, port = target.split(':')
+        try:
+            out = subprocess.run(
+                ['openssl', 'x509', '-inform', 'DER', '-noout', '-enddate', '-issuer',
+                 '-nameopt', 'RFC2253'],
+                input=ce_certificate(host, int(port)), stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE, timeout=CE_TIMEOUT_S, check=True).stdout.decode()
+            facts = dict(line.split('=', 1) for line in out.splitlines())
+            expiry = datetime.strptime(facts['notAfter'], '%b %d %H:%M:%S %Y %Z')
+            entry.update(not_after=expiry.strftime('%Y-%m-%dT%H:%M:%SZ'),
+                         issuer=facts['issuer'].strip(), read_at=now_iso(), error=None)
+        except (OSError, ValueError, KeyError, struct.error, subprocess.SubprocessError) as exc:
+            entry['error'] = '{}: {}'.format(exc.__class__.__name__, exc)[:LINE_KEEP]
+    return kept
+
+
 def collect(state):
     """The record this run delivers; ``state`` is advanced in place."""
     started = time.time()
-    record = {'host': HOST, 'collected_at': now_iso(), 'reporter_version': '1.8',
+    record = {'host': HOST, 'collected_at': now_iso(), 'reporter_version': '1.9',
               'health': disk_health()}
     positions = state.setdefault('positions', {})
     last_run = state.get('last_run_at')
@@ -765,6 +888,8 @@ def collect(state):
     record['daemons'] = daemons()
     record['processes'] = processes()
     record['queue_status'] = queue_status()
+    if HOST == COMPUTE_ELEMENT_HOST:
+        record['compute_elements'] = compute_elements(state.setdefault('compute_elements', {}))
     # The database window: since the previous run, or the last five
     # minutes on a first run. Harvester times are UTC.
     until = datetime.utcnow()

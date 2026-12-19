@@ -46,6 +46,15 @@ run sets the positions and counts nothing).
 | Workers ended | `work_table` | per site, the workers that ended in the interval by status and the median run of the finished ones |
 | Workers not finished | `work_table` and each worker's condor event log | per site, over the last 24 hours, every worker that did not finish or finished with a nonzero batch exit, grouped by the batch system's reason, with up to three examples (worker, batch ID, node, CE, log URL) |
 | Service metrics | `sm_table` | the harvester's latest metrics for its host |
+| Compute element certificates | the sites' compute elements, port 9619 | pandaharvester01 only, for each of `COMPUTE_ELEMENTS` in the script: the host certificate's expiry and issuer, when it was last read, and the error of a read that failed. Read once an hour and kept in the reporter's state; the last good reading stays while a read fails |
+
+A compute element's certificate is read by opening an HTCondor command and
+carrying out the TLS handshake inside HTCondor's messages, since a plain TLS
+client gets no answer on that port. The connection closes once the
+certificate is in hand, and no token or other credential is sent. The
+reading is made on pandaharvester01 because a site may admit only the host
+that submits to it, as GREX does. The `tls_cert_expiry` alarm judges the
+record ([alarms.md](alarms.md), Certificate expiry).
 
 The reason for a worker that did not finish is the last terminal or hold
 event of its condor event log (aborted, held, terminated, shadow exception,

@@ -13,12 +13,21 @@ listed host serves and raises a ping when it is inside the warning
 window, expired, unreadable, or served without its chain. The event
 clears on the tick after the certificate is renewed.
 
+The compute elements of the sites we submit pilots to are judged too. An
+expired certificate there stops every pilot of the site: GREX's expired on
+2026-12-13 and JLab's on 2026-12-17, unannounced. HTCondor carries its TLS
+handshake inside its own messages and a site may admit only the submitting
+host, so the harvester reporter on that host reads them hourly
+(docs/HARVESTER_REPORTER.md) and this alarm judges its record.
+
 Severity is ``ping``: a reminder that an action is due, not an outage.
 """
 from __future__ import annotations
 
+import json
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 from ..common import Detection
 
@@ -32,6 +41,12 @@ PARAMS = {
     # verify against the IGTF CA directory, which holds the intermediate
     # the doors do not send.
     "expiry_only_hosts": "dcint-door001.sdcc.bnl.gov, dcint-door002.sdcc.bnl.gov",
+    # Compute elements (host:port) read by the harvester reporter, and the
+    # host whose record carries them.
+    "compute_elements": "osg-ce-2.jlab.org:9619, grex-osg-ce-01.hpc.umanitoba.ca:9619",
+    "compute_element_reporter": "pandaharvester01",
+    # A compute element with no good reading for this long is unreadable.
+    "compute_element_stale_hours": 24,
     # Ping this many days before expiry.
     "warn_days": 7,
     # Per-host connect and handshake limit, seconds.
@@ -39,6 +54,7 @@ PARAMS = {
 }
 
 SEVERITY = "ping"
+ET = ZoneInfo("America/New_York")
 
 
 def _targets(raw):
@@ -104,10 +120,73 @@ def _cn(name):
     return name
 
 
+def _expiry_problem(not_after, now, warn_days):
+    """What is wrong with the date, or None while it is far enough off."""
+    days = (not_after - now).total_seconds() / 86400
+    if days > warn_days:
+        return None
+    count = int(abs(days))
+    span = f"{count} day{'' if count == 1 else 's'}" if count else "less than a day"
+    date = not_after.astimezone(ET).strftime("%Y-%m-%d")
+    return f"expired {span} ago ({date})" if days < 0 else f"expires in {span} ({date})"
+
+
+def _utc(stamp):
+    return datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _compute_elements(client, params, now, warn_days):
+    """The site compute elements, from the harvester reporter's record. The
+    last good reading stands while a read fails: the date it gave holds
+    until the certificate is replaced."""
+    p = {**PARAMS, **params}
+    names = [t.strip() for t in str(p["compute_elements"] or "").split(",") if t.strip()]
+    if not names:
+        return
+    reporter = p["compute_element_reporter"]
+    # A failed database read raises: the engine keeps the open events.
+    with client.db_conn.cursor() as cur:
+        cur.execute("SELECT value FROM swf_cached_product WHERE key = %s",
+                    [f"host_report:{reporter}"])
+        row = cur.fetchone()
+    record = (row or {}).get("value") or {}
+    if isinstance(record, str):
+        record = json.loads(record)
+    readings = record.get("compute_elements") or {}
+    stale = timedelta(hours=float(p["compute_element_stale_hours"]))
+    for name in names:
+        reading = readings.get(name) or {}
+        host = name.partition(":")[0]
+        not_after = _utc(reading["not_after"]) if reading.get("not_after") else None
+        read_at = _utc(reading["read_at"]) if reading.get("read_at") else None
+        problem = _expiry_problem(not_after, now, warn_days) if not_after else None
+        if problem:
+            body = (f"Host certificate of the compute element {name}, issued by "
+                    f"{_cn(reading.get('issuer') or '')}, valid to "
+                    f"{not_after.astimezone(ET).strftime('%Y-%m-%d %H:%M ET')}. The site renews it; "
+                    "once it has expired every pilot sent there is refused.")
+        elif read_at is None or now - read_at > stale:
+            problem = "unreadable"
+            body = (f"No reading of {name} from {reporter} "
+                    + (f"since {read_at.astimezone(ET).strftime('%Y-%m-%d %H:%M ET')}" if read_at else "yet")
+                    + f". Last error: {reading.get('error') or 'none recorded'}.")
+        else:
+            continue
+        yield Detection(
+            dedupe_key=f"cert:{name}",
+            subject=f"{host}: compute element certificate {problem}",
+            body_context=body,
+            extra_data={"severity": SEVERITY, "host": host, "port": name.partition(":")[2],
+                        "not_after": not_after.isoformat() if not_after else None,
+                        "read_at": reading.get("read_at"), "error": reading.get("error")},
+        )
+
+
 def detect(client, params):
     warn_days = int(params.get("warn_days", 7))
     timeout = int(params.get("timeout_s", 8))
     now = datetime.now(timezone.utc)
+    yield from _compute_elements(client, params, now, warn_days)
     expiry_only = {h for h, _ in _targets(
         params.get("expiry_only_hosts", PARAMS["expiry_only_hosts"]))}
     for host, port in _targets(params.get("hosts", PARAMS["hosts"])):
@@ -129,16 +208,13 @@ def detect(client, params):
             )
             continue
         days_left = (facts["not_after"] - now).total_seconds() / 86400
-        expiry = facts["not_after"].strftime("%Y-%m-%d")
+        expiry = facts["not_after"].astimezone(ET).strftime("%Y-%m-%d")
         issuer = _cn(facts["issuer"])
         self_signed = _cn(facts["subject"]) == issuer
         chain_complete = self_signed or len(chain) > 1
         chain_missing = not chain_complete and host not in expiry_only
-        problems = []
-        if days_left < 0:
-            problems.append(f"expired {int(-days_left)} days ago ({expiry})")
-        elif days_left <= warn_days:
-            problems.append(f"expires in {int(days_left)} days ({expiry})")
+        dated = _expiry_problem(facts["not_after"], now, warn_days)
+        problems = [dated] if dated else []
         if chain_missing:
             problems.append("served without its intermediate")
         if not problems:
