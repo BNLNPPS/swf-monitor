@@ -163,7 +163,11 @@ One parameter per facet, its key the facet key, one value
 over every column. A click on the selected value clears it, as in the
 inclusive filter; a click on another value replaces the selection. Every bar anchor is a server URL carrying the whole
 selection, so the filter works without script and a middle click opens
-the right page. Clear all is the page's path.
+the right page. Clear all returns to the page's path. A page can retain
+the time window on every link and the search form with
+`NarrowingFilter(request.GET, facets, preserve=('hours',))`. Values with
+zero matches stay visible on a bookmarked view so clearing a selection
+can restore their counts without a page reload.
 
 ### Usage
 
@@ -197,6 +201,7 @@ count to page scripts. `Facet` is the same class both filters use.
 | Page | Since |
 |---|---|
 | Segfault catalog (`/panda/segfaults/`) | 2026-09-11 |
+| Physics activity (`/logs/physics-live/`) | 2026-12-19 |
 
 The ePIC queues page and the physics-configuration page carry their own
 inline bars, counted over the full set; they switch when named.

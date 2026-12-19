@@ -51,8 +51,11 @@ class NarrowingFilter:
     search text; the rows shown are those carrying every selection and
     containing the text."""
 
-    def __init__(self, query, facets=None, search_param=SEARCH_PARAM):
+    def __init__(self, query, facets=None, search_param=SEARCH_PARAM, *, preserve=()):
         self.search_param = search_param
+        # A window selects the records loaded by the server. Keep it even on
+        # clear-all and on links opened without the browser's click handler.
+        self.preserved = {k: query[k] for k in preserve if query and query.get(k)}
         self.search = ((query.get(search_param) or '').strip() if query else '')
         self._query = query
         self.selected = {}
@@ -109,7 +112,7 @@ class NarrowingFilter:
     def url(self, changes):
         """The query string for the current selection with ``changes``
         applied (a value of '' clears the key)."""
-        params = {k: v for k, v in self.selected.items() if v}
+        params = {**self.preserved, **{k: v for k, v in self.selected.items() if v}}
         if self.search:
             params[self.search_param] = self.search
         for k, v in changes.items():
@@ -127,7 +130,10 @@ class NarrowingFilter:
         bars = []
         for f in facets:
             pool = [r for r in rows_all if self.matches(r, facets, skip=f.key)]
-            counts = Counter(v for r in pool for v in f.values(r))
+            # The browser can clear the selection without fetching new bars.
+            # Include zero-count alternatives on filtered page loads too.
+            counts = Counter({v: 0 for r in rows_all for v in f.values(r)})
+            counts.update(v for r in pool for v in f.values(r))
             if isinstance(f.order, (list, tuple)):
                 rank = {v: i for i, v in enumerate(f.order)}
                 ordered = sorted(counts, key=lambda v: (rank.get(v, len(rank)), v))
@@ -169,9 +175,9 @@ class NarrowingFilter:
             'bars': self.bars(rows_all, facets),
             'search': self.search,
             'search_param': self.search_param,
-            'hidden': [(k, v) for k, v in self.selected.items() if v],
+            'hidden': list(self.preserved.items()) + [(k, v) for k, v in self.selected.items() if v],
             'active_filters': self.active_filters(facets),
-            'clear_url': request.path,
+            'clear_url': request.path + ('?' + urlencode(self.preserved) if self.preserved else ''),
             'total': len(rows_all),
             'facets_json': json.dumps([
                 {'key': f.key, 'label': f.label,

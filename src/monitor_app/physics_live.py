@@ -12,7 +12,7 @@ from pcs.services import request_pwgs
 from pcs.working_groups import short_requestor
 
 from .epicprod_logging import EPICPROD_APP_NAME
-from .inclusive_filter import Facet, InclusiveFilter
+from .narrowing_filter import Facet, NarrowingFilter
 from .live_curated import MAX_WINDOW_H, WINDOW_H, _people, _who
 from .log_links import subject_href
 from .models import AppLog
@@ -172,9 +172,9 @@ def physics_live(request):
     lines = list(_lines(records, requests, tasks))
     for line in lines:
         line['who'] = _who(line['username'], people)
-    flt = InclusiveFilter(request.GET, noun='updates')
-    flt.annotate(lines, FACETS)
+    flt = NarrowingFilter(request.GET, FACETS, preserve=('hours',))
+    shown = flt.annotate(lines, FACETS)
     return render(request, 'monitor_app/physics_live.html', {
         'hours': hours, 'since': since, 'lines': lines,
-        'inclusive_filter': flt.context(lines, FACETS, request, pin=True),
+        'shown': shown, 'narrowing_filter': flt.context(lines, FACETS, request),
     })

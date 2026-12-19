@@ -245,7 +245,7 @@ nonempty Rucio arrivals even when they carry `live_default=false`.
 Changing the live policy leaves the physics view unchanged. The window
 defaults to 24 hours and accepts `hours` from 1 through 168.
 
-The Recommendation checklist selects the latest recommendation in the
+The Recommendation bar selects the latest recommendation in the
 window for each campaign, working group and physics configuration. A
 later clear supersedes an earlier choice. Campaign decisions have their
 own rows. Both use the same PCS history lookup and configuration links

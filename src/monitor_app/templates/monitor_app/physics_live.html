@@ -29,9 +29,10 @@
     </nav>
     <span>Since {{ since|date:"M j, H:i" }} ET</span>
   </div>
-  <p class="mb-2">Each group’s latest recommendation per configuration and campaign is shown for this period.
+  <p class="mb-2"><strong class="swf-nf-shown">{{ shown }}</strong> of <strong>{{ lines|length }}</strong> updates.
+    Each group’s latest recommendation per configuration and campaign is shown for this period.
     Plan decisions appear separately. Select a time to see the original record.</p>
-  {% include 'monitor_app/_inclusive_filter.html' %}
+  {% include 'monitor_app/_narrowing_filter.html' %}
   {% if lines %}
   <table class="table table-striped table-bordered table-sm align-middle swf-sortable">
     <thead><tr>
@@ -40,7 +41,7 @@
     </tr></thead>
     <tbody>
       {% for row in lines %}
-      <tr data-if="{{ row.if_attr }}"{% if row.if_hidden %} class="swf-if-hidden"{% endif %}>
+      <tr data-nf="{{ row.nf_attr }}"{% if row.nf_hidden %} class="swf-nf-hidden"{% endif %}>
         <td data-order="{{ row.at|date:'U' }}"><a href="{% url 'monitor_app:log_detail' row.id %}">{{ row.at|date:"m-d H:i" }}</a></td>
         <td>{{ row.activity }}
           {% if row.recommendation %}<br><span class="choice {{ row.recommendation }}">{{ row.recommendation|capfirst }}</span>{% endif %}
@@ -63,8 +64,8 @@
   {% endif %}
 </div>
 <script>
-  // The checklist and search update the URL without reloading the page.
-  document.addEventListener('swf-if-change', function () {
+  // Keep the current selection when changing windows.
+  document.addEventListener('swf-nf-change', function () {
     document.querySelectorAll('.physics-live a[data-hours]').forEach(function (link) {
       const url = new URL(location.href);
       url.searchParams.set('hours', link.dataset.hours);
