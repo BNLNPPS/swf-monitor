@@ -29,6 +29,7 @@ import uuid
 from datetime import datetime, timedelta, timezone as dt_timezone
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import CrashSignature
@@ -141,14 +142,28 @@ def _parse_dt(text):
 
 # ------------------------------------------------------------------ the join
 
-def _signature_runs(keys=None):
-    """The signature-tagged payload runs, by signature key, oldest first."""
+def named_runs(signatures):
+    """Run id to signature key, for every run a request entry names. A
+    signature split by stage changes its key while its runs keep the tag
+    they were submitted with, so the entry's own ``run_id`` says whose
+    the run is."""
+    return {str(e['run_id']): sig.key for sig in signatures
+            for e in (sig.reproduction or []) if e.get('run_id')}
+
+
+def _signature_runs(signatures, everything=False):
+    """The payload runs of these signatures, by signature key, oldest
+    first: the runs tagged with the key and the runs the signature's
+    entries name, whatever key those carry. ``everything`` says the
+    signatures are the whole catalog, read without a key filter."""
     from canary.store.models import ProbeRun
+    named = named_runs(signatures)
     qs = (ProbeRun.objects.filter(data__kind='payload')
           .exclude(data__signature__isnull=True)
           .select_related('queue').order_by('submitted_at', 'id'))
-    if keys is not None:
-        qs = qs.filter(data__signature__in=list(keys))
+    if not everything:
+        qs = qs.filter(Q(data__signature__in=[s.key for s in signatures])
+                       | Q(id__in=list(named)))
     runs = list(qs)
     # Reports filed by the existing report sweep also carry fatal evidence
     # when the pilot's last heartbeat predates the signal. Read in bulk;
@@ -162,7 +177,7 @@ def _signature_runs(keys=None):
         fatal = reports.get((run.data or {}).get('pandaid'), {}).get('fatal')
         if fatal:
             run.data = dict(run.data or {}, fatal=fatal)
-        key = (run.data or {}).get('signature')
+        key = named.get(str(run.id)) or (run.data or {}).get('signature')
         if key:
             by_key.setdefault(key, []).append(run)
     return by_key
@@ -467,12 +482,13 @@ def attempts(keys=None, signatures=None):
     ``member_keys``). ``signatures`` passes already loaded rows.
     """
     now = timezone.now()
+    whole = signatures is None and keys is None
     if signatures is None:
         qs = CrashSignature.objects.all()
         if keys is not None:
             qs = qs.filter(key__in=list(keys))
         signatures = list(qs)
-    runs_by_key = _signature_runs(keys=[s.key for s in signatures] if keys is not None else None)
+    runs_by_key = _signature_runs(signatures, everything=whole)
     rows = []
     fraction = None
     for sig in signatures:
@@ -749,7 +765,7 @@ def reconcile(sig_key, queue_diagnosis=None):
         if sig is None or not sig.reproduction:
             return changed
         entries = list(sig.reproduction)
-        runs = _signature_runs(keys=[sig.key]).get(sig.key, [])
+        runs = _signature_runs([sig]).get(sig.key, [])
         pairs, _unmatched = join_requests(entries, runs)
         now = timezone.now()
         memory = _is_memory(sig)
@@ -973,7 +989,7 @@ def withdraw_request(sig_key, request_id, reason, failed=False):
             return 'no such request'
         if entries[idx].get('outcome') in ENDED_OUTCOMES:
             return 'already ended'
-        runs = _signature_runs(keys=[sig.key]).get(sig.key, [])
+        runs = _signature_runs([sig]).get(sig.key, [])
         if any((r.data or {}).get('request_id') == request_id for r in runs):
             return 'run exists'
         entry = dict(entries[idx])

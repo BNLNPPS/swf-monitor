@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from django.utils import timezone
 
-from monitor_app.reproductions import _attempt, withdrawn_phase
+from monitor_app.reproductions import _attempt, named_runs, withdrawn_phase
 
 
 SIG = SimpleNamespace(key='exit139:task39951', level='record', data={},
@@ -48,3 +48,12 @@ def test_an_ended_outcome_without_the_withdrawn_mark_is_left_to_the_run():
     # The reconcile writes an ended outcome only from a run; the row's
     # phase then comes from the run, not from the entry.
     assert withdrawn_phase(_entry(outcome='completed')) is None
+
+
+def test_a_run_belongs_to_the_signature_whose_entry_names_it():
+    # A signature split by stage has a new key; its runs keep the old tag.
+    sig = SimpleNamespace(key='exit139:task42156:simu', reproduction=[
+        _entry(run_id='d7e10310-d849-4f07-94b0-7ce44fe96814', outcome='completed'),
+        _entry()])
+    assert named_runs([sig, SimpleNamespace(key='exit139:task1', reproduction=None)]) == {
+        'd7e10310-d849-4f07-94b0-7ce44fe96814': 'exit139:task42156:simu'}
