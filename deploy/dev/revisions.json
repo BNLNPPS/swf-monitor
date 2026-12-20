@@ -1,0 +1,9 @@
+{
+  "rucio-eic-mcp-server": "5d57c9ba734edf776a4964f67385e6ad2bfb16b1",
+  "site-canary": "e0806294bde934afaa7f99b5f667a8a1e925a0c6",
+  "snapper-ai": "a12ba1ed6fd81ab5e4751ffb6ae64736ec86ab9f",
+  "swf-analysis": "6b28f6cd1945a940f97c1350ac221a660b85e02c",
+  "swf-common-lib": "f8c58e3957196014a241083b0dc2cfd967483dcc",
+  "swf-epicprod": "342c114a16b833a97ba8e53ce57fc4bf2cf02d66",
+  "swf-testbed": "e4215d9d95e4ddeb64043d8309d9dea94f66b4a5"
+}

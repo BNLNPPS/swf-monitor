@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}SWF Monitor{% endblock %}</title>
+    <title>{% if dev_revisions %}[DEV] {% endif %}{% block title %}SWF Monitor{% endblock %}</title>
     <script>
     (function() {
         var routeMode = '{{ nav_mode|default:""|escapejs }}';
@@ -800,6 +800,17 @@
     </script>
     <div class="sticky-header">
     <nav>
+        {% if dev_revisions %}
+        <div class="dropdown">
+            <button class="dropbtn" style="background:#ffcf57;color:#151515;font-weight:bold">DEV · live data</button>
+            <div class="dropdown-content p-3">
+                <strong>Running revisions</strong>
+                {% for project, revision in dev_revisions.items %}
+                <div class="text-nowrap" title="{{ revision }}">{{ project }} {{ revision|slice:":12" }}</div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
         <a id="mode-user-brand" href="{% url 'monitor_app:prod_hub' %}?user_view=1">epicprod User View</a>
         <div class="dropdown" id="mode-flipper">
             <button class="dropbtn" id="mode-label">
@@ -808,7 +819,7 @@
             </button>
             <div class="dropdown-content">
                 <a href="{% url 'monitor_app:prod_hub' %}" id="flip-production" onclick="setNavMode('production');">epicprod - ePIC Production</a>
-                <a href="{% if is_tunnel %}https://pandaserver02.sdcc.bnl.gov/swf-monitor/testbed/{% else %}{% url 'monitor_app:testbed_hub' %}{% endif %}" id="flip-testbed" onclick="setNavMode('testbed');">ePIC Testbed</a>
+                <a href="{% if is_tunnel %}https://pandaserver02.sdcc.bnl.gov{{ monitor_prefix }}/testbed/{% else %}{% url 'monitor_app:testbed_hub' %}{% endif %}" id="flip-testbed" onclick="setNavMode('testbed');">ePIC Testbed</a>
                 {# The user view is a URL, not a nav mode: a plain link, no mode change. #}
                 <a href="{% url 'monitor_app:prod_hub' %}?user_view=1" id="flip-user-view">epicprod User View</a>
             </div>
@@ -1040,10 +1051,10 @@
         {% timezone "America/New_York" %}
         <div class="main-time-info">
             {% if is_tunnel %}
-            <a href="https://pandaserver02.sdcc.bnl.gov/swf-monitor{{ request.path_info }}{% if request.META.QUERY_STRING %}?{{ request.META.QUERY_STRING }}{% endif %}"
+            <a href="https://pandaserver02.sdcc.bnl.gov{{ monitor_prefix }}{{ request.path_info }}{% if request.META.QUERY_STRING %}?{{ request.META.QUERY_STRING }}{% endif %}"
                target="_blank" rel="noopener">Go to page at pandaserver02</a> &middot;
             {% else %}
-            <a href="{{ external_face_base_url }}/prod{{ request.path_info }}{% if request.META.QUERY_STRING %}?{{ request.META.QUERY_STRING }}{% endif %}"
+            <a href="{{ external_face_base_url }}{{ public_prefix }}{{ request.path_info }}{% if request.META.QUERY_STRING %}?{{ request.META.QUERY_STRING }}{% endif %}"
                target="_blank" rel="noopener">Go to page at {{ external_face_base_url|cut:"https://" }}</a> &middot;
             {% endif %}
             Built at {% now "Ymd H:i:s" %} {% now "T" %}

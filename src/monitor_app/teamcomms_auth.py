@@ -23,8 +23,8 @@ from teamcomms.service.embedded import HostAuthentication, HostIdentity
 from .authority import get_authority, is_ops
 
 logger = logging.getLogger(__name__)
-BACKEND_PREFIX = "/swf-monitor/teamcomms"
-PUBLIC_PREFIX = "/prod/teamcomms"
+BACKEND_PREFIX = settings.MONITOR_PREFIX + "/teamcomms"
+PUBLIC_PREFIX = settings.PUBLIC_PREFIX + "/teamcomms"
 TEAM_ID = "8873a572-a319-4a90-bfc9-76a9b76e30fb"
 READ_SCOPES = frozenset({"directory:read", "entries:read", "comms:read", "dialog:read", "inflight:read", "capcom:read"})
 WRITE_SCOPES = frozenset({"entries:write", "sessions:write", "comms:write", "dialog:write", "inflight:write", "capcom:write"})
