@@ -22,7 +22,7 @@ VENV = ROOT / "venv"
 RELEASES = ROOT / "releases"
 CURRENT = ROOT / "current"
 PREVIOUS = ROOT / "previous"
-BRANCH = "dev/monitor-v50"
+BRANCHES = {"swf-monitor": "dev/monitor-v50", "teamcomms-ai": "dev/scroll-site"}
 UNIT = "swf-monitor-dev@.service"
 INSTALLED = Path("/etc/systemd/system") / UNIT
 SERVICES = ("swf-monitor-dev@web.service", "swf-monitor-dev@mcp.service")
@@ -56,26 +56,27 @@ def check_sources():
         require(path.resolve() == path, f"Unexpected path: {path}")
     pins = json.loads((CONFIG / "revisions.json").read_text())
     require(set(pins) == PINNED, "Unexpected dependency inventory")
-    for name in ["swf-monitor", *pins]:
-        path = SOURCE / name
-        common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
-        require(path.resolve() == path and Path(common).resolve() == GITHUB / name / ".git"
-                and git(path, "rev-parse", "--show-toplevel") == str(path), f"Wrong worktree: {path}")
-        expected = BRANCH if name == "swf-monitor" else ""
-        require(git(path, "branch", "--show-current") == expected, f"Wrong branch: {name}")
-        require(not git(path, "status", "--porcelain"), f"Uncommitted work in {path}")
-        head = git(path, "rev-parse", "HEAD")
-        if name == "swf-monitor":
-            require(head == git(path, "rev-parse", "refs/remotes/origin/" + BRANCH),
-                    "Push the dev branch before deploying")
-            pins[name] = head
-        else:
-            require(head == pins[name], f"Wrong dependency revision: {name}")
     requirements = (MONITOR / "requirements.txt").read_text()
     for package in ("teamcomms-ai", "wrangle-ai"):
         pin = re.search(rf"^{package} @ git\+[^\n]+@([0-9a-f]{{40}})$", requirements, re.M)
         require(pin, f"Missing pinned dependency: {package}")
         pins[package] = pin[1]
+    for name in [*BRANCHES, *sorted(PINNED)]:
+        path = SOURCE / name
+        common = git(path, "rev-parse", "--path-format=absolute", "--git-common-dir")
+        require(path.resolve() == path and Path(common).resolve() == GITHUB / name / ".git"
+                and git(path, "rev-parse", "--show-toplevel") == str(path), f"Wrong worktree: {path}")
+        expected = BRANCHES.get(name, "")
+        require(git(path, "branch", "--show-current") == expected, f"Wrong branch: {name}")
+        require(not git(path, "status", "--porcelain"), f"Uncommitted work in {path}")
+        head = git(path, "rev-parse", "HEAD")
+        if expected:
+            require(head == git(path, "rev-parse", "refs/remotes/origin/" + expected),
+                    f"Push {name} to {expected} before deploying")
+        if name == "swf-monitor":
+            pins[name] = head
+        else:
+            require(head == pins[name], f"Wrong dependency revision: {name}")
     return pins
 
 
@@ -117,7 +118,7 @@ def check_runtime():
 def build(pins):
     release = RELEASES / (pins["swf-monitor"][:12] + "-" + uuid.uuid4().hex[:8])
     release.mkdir(mode=0o700)
-    for name in ["swf-monitor", *sorted(PINNED)]:
+    for name in [*BRANCHES, *sorted(PINNED)]:
         dest = release / name
         dest.mkdir()
         with subprocess.Popen(["git", "archive", pins[name]], cwd=SOURCE / name,
@@ -191,9 +192,8 @@ def main():
             require(prior and old, "No previous development release")
             release = prior
             previous_pins = json.loads((release / "revisions.json").read_text())
-            for package in ("teamcomms-ai", "wrangle-ai"):
-                require(previous_pins[package] == pins[package],
-                        f"Rollback needs another environment for {package}")
+            require(previous_pins["wrangle-ai"] == pins["wrangle-ai"],
+                    "Rollback needs another environment for wrangle-ai")
         else:
             release = build(pins)
         require(check_sources() == pins, "Sources changed during deployment")

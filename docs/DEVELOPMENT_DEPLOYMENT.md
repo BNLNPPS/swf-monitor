@@ -22,11 +22,13 @@ cd /data/wenauseic/swf-dev/src/swf-monitor
 /usr/bin/python3.11 -I deploy/dev/deploy.py deploy
 ```
 
-The deployment exports committed sources to a new directory. The sibling
-worktrees under /data/wenauseic/swf-dev/src must be detached at the commits
-in [revisions.json](../deploy/dev/revisions.json). To advance a dependency,
-update its dedicated clean checkout and the pin together. TeamComms and
-wrangle-ai come from the private environment and must match requirements.txt.
+The deployment exports committed sources to a new directory. For TeamComms,
+work in /data/wenauseic/swf-dev/src/teamcomms-ai on dev/scroll-site. Push the
+branch and pin its full commit in the development monitor's requirements.txt.
+Each release imports its own copy of TeamComms. The other sibling worktrees
+must be detached at the commits in [revisions.json](../deploy/dev/revisions.json).
+Update each clean checkout and its pin together. The private environment
+supplies wrangle-ai at the revision in requirements.txt.
 Each release records full revisions, collects its own static assets and runs
 the Django system check. Coordinate any compatible schema change separately.
 The development deployment never runs migrations.

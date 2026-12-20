@@ -10,6 +10,7 @@ ROOT = Path("/data/wenauseic/swf-dev")
 RELEASE = Path.cwd()
 PORTS = {"web": 8010, "mcp": 8011}
 MODULES = {
+    "teamcomms-ai/src": ("teamcomms",),
     "swf-monitor/src": ("monitor_app", "swf_monitor_project"),
     "swf-epicprod": ("pcs", "swf_epicprod"),
     "swf-common-lib/src": ("swf_common_lib",),
@@ -40,11 +41,11 @@ def configure():
             if not spec or not spec.origin or not Path(spec.origin).resolve().is_relative_to(RELEASE / directory):
                 raise RuntimeError(f"Unexpected import for {name}: {spec}")
     revisions = json.loads((RELEASE / "revisions.json").read_text())
-    for package in ("teamcomms-ai", "wrangle-ai"):
-        dist = importlib.metadata.distribution(package)
-        info = json.loads(dist.read_text("direct_url.json"))
-        if info["vcs_info"]["commit_id"] != revisions[package] or not Path(dist.locate_file("")).resolve().is_relative_to(venv):
-            raise RuntimeError(f"Wrong development package: {package}")
+    dist = importlib.metadata.distribution("wrangle-ai")
+    info = json.loads(dist.read_text("direct_url.json"))
+    if (info["vcs_info"]["commit_id"] != revisions["wrangle-ai"]
+            or not Path(dist.locate_file("")).resolve().is_relative_to(venv)):
+        raise RuntimeError("Wrong development package: wrangle-ai")
 
     from decouple import RepositoryEnv
     env = RepositoryEnv("/opt/swf-monitor/config/env/production.env").data
