@@ -143,13 +143,10 @@
             <script>
             (function () {
                 var api = '{{ request.META.SCRIPT_NAME }}/pcs/api/declared/windows/';
-                function csrf() {
-                    return (document.cookie.match(/csrftoken[A-Za-z_]*=([^;]+)/) || [])[1] || '';
-                }
                 async function post(url, body) {
                     var resp = await fetch(url, {
                         method: 'POST',
-                        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+                        headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.swfCsrfToken()},
                         body: JSON.stringify(body)});
                     if (!resp.ok) {
                         var m = 'HTTP ' + resp.status;

@@ -6,6 +6,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% if dev_revisions %}[DEV] {% endif %}{% block title %}SWF Monitor{% endblock %}</title>
     <script>
+    window.swfCsrfToken = function() {
+        const prefix = '{% if is_tunnel %}{{ remote_csrf_cookie|escapejs }}{% else %}{{ monitor_csrf_cookie|escapejs }}{% endif %}=';
+        const item = document.cookie.split(/;\s*/).find(value => value.startsWith(prefix));
+        return item ? decodeURIComponent(item.slice(prefix.length)) : '';
+    };
     (function() {
         var routeMode = '{{ nav_mode|default:""|escapejs }}';
         var mode = 'production';

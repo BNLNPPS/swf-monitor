@@ -351,12 +351,8 @@
           (function(){
             var form = document.getElementById('ping-form');
             var status = document.getElementById('ping-form-status');
-            function csrfToken() {
-              var m = document.cookie.match(/(?:^|;\s*)(csrftoken_prod|csrftoken)=([^;]+)/);
-              return m ? decodeURIComponent(m[2]) : '';
-            }
             function postHeaders(json) {
-              var h = {'X-CSRFToken': csrfToken()};
+              var h = {'X-CSRFToken': window.swfCsrfToken()};
               if (json) h['Content-Type'] = 'application/json';
               return h;
             }
