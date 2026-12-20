@@ -3,7 +3,7 @@
 [Development](https://epic-devcloud.org/dev/) uses the same accounts, database
 and operations agent as [production](https://epic-devcloud.org/prod/).
 Changes to data and requests for work have their usual effects. The yellow
-**DEV · live data** menu lists the revisions in the running process. The
+**DEV** menu lists the revisions in the running process. The
 response header X-SWF-Dev-Release identifies the build.
 
 ## Deploy
