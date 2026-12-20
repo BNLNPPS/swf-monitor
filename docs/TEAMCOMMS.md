@@ -28,6 +28,14 @@ remain in TeamComms navigation rather than separate System-menu entries. The lin
 the existing devcloud account session. The UI provides the shared overview,
 Entries list at `/entries` and editor at `/entries/<UUID>` beneath that prefix.
 
+The [TC board](https://epic-devcloud.org/prod/teamcomms/entries?board=tc)
+lists active entries tagged `scroll-board`. A link to
+`/entries/<UUID>?board=tc` opens the rendered item under the reader's
+devcloud login. The board name returns to the list. **Edit** opens the
+revision editor. **Delete** archives the item after confirmation. The
+Entries service limits removal to the original creator or a team admin
+with write access, including removal through a tag change or a restore.
+
 The application is constructed with
 `browser_csrf_url="/prod/teamcomms/browser-csrf"`. Devcloud serves this
 authenticated browser-only GET locally and returns a masked Django CSRF token
