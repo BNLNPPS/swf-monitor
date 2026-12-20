@@ -12,3 +12,10 @@ CSRF_COOKIE_NAME = "swfdevcsrf"
 SESSION_COOKIE_PATH = CSRF_COOKIE_PATH = MONITOR_PREFIX + "/"
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
 FILE_UPLOAD_TEMP_DIR = SWF_TMP_DIR
+
+# No private dialog or board content in the shared SWF database.
+DATABASES["tc_personal"] = {
+    "ENGINE": "django.db.backends.sqlite3",
+    "NAME": "/data/wenauseic/swf-dev/personal/teamcomms.sqlite3",
+    "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 10},
+}

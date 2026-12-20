@@ -76,10 +76,22 @@ def configure():
 
 def main(action):
     revisions = configure()
+    # EL8's SQLite 3.26 predates Django's minimum. Use the installed
+    # pysqlite3-binary dependency in these isolated dev processes only.
+    import pysqlite3
+    sys.modules["sqlite3"] = pysqlite3
+    sys.modules["sqlite3.dbapi2"] = pysqlite3.dbapi2
     if action == "prepare":
         import django
         from django.core.management import call_command
         django.setup()
+        from teamcomms.dialog.personal import initialize
+        personal = ROOT / "personal"
+        if (personal.resolve() != personal or personal.stat().st_uid != os.getuid()
+                or personal.stat().st_mode & 0o077):
+            raise RuntimeError("Expected private development storage")
+        os.umask(0o077)
+        initialize()
         call_command("collectstatic", interactive=False, verbosity=0)
         call_command("check")
         return

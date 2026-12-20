@@ -31,7 +31,16 @@ Update each clean checkout and its pin together. The private environment
 supplies wrangle-ai at the revision in requirements.txt.
 Each release records full revisions, collects its own static assets and runs
 the Django system check. Coordinate any compatible schema change separately.
-The development deployment never runs migrations.
+The development deployment never runs migrations on the shared database.
+
+## TeamComms personal data
+
+My board, recording choices and private Dialog turns live outside releases
+in /data/wenauseic/swf-dev/personal/teamcomms.sqlite3. Only the service user
+has filesystem access. Keep the directory when switching or removing builds.
+The prepare step creates missing tables on this separate database only.
+Treat this file and any backups as personal data. Older builds cannot serve
+its contents. Keep the development connector on the development URL.
 
 The current link selects the release for both services. Each process starts
 in the resolved directory so a later switch leaves its imports unchanged.
@@ -58,6 +67,7 @@ environment before deployment.
 
 ```sh
 /usr/bin/python3.11 -I deploy/dev/deploy.py seed
+install -d -m 0700 /data/wenauseic/swf-dev/personal
 sudo install -o root -g root -m 0644 deploy/dev/swf-monitor-dev@.service /etc/systemd/system/
 sudo systemctl daemon-reload
 /usr/bin/python3.11 -I deploy/dev/deploy.py deploy
