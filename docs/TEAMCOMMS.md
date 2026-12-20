@@ -28,7 +28,7 @@ remain in TeamComms navigation rather than separate System-menu entries. The lin
 the existing devcloud account session. The UI provides the shared overview,
 Entries list at `/entries` and editor at `/entries/<UUID>` beneath that prefix.
 
-The [TC board](https://epic-devcloud.org/prod/teamcomms/entries?board=tc)
+The [Whiteboard](https://epic-devcloud.org/dev/teamcomms/entries?board=tc)
 lists active entries tagged `scroll-board`. A link to
 `/entries/<UUID>?board=tc` opens the rendered item under the reader's
 devcloud login. The board name returns to the list. **Edit** opens the
