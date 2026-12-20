@@ -53,6 +53,7 @@ index in [`CLAUDE.md`](CLAUDE.md).
 |-------|-------------|----------|
 | **[Setup Guide](docs/SETUP_GUIDE.md)** | Installation, configuration, and development setup | Getting started |
 | **[Production Deployment](docs/PRODUCTION_DEPLOYMENT.md)** | Complete Apache production deployment guide | Production operations |
+| **[Development Deployment](docs/DEVELOPMENT_DEPLOYMENT.md)** | Isolated web and MCP processes with shared data | Development and rollback |
 | **[API Reference](docs/API_REFERENCE.md)** | REST API, WebSocket, database schema, authentication | Integration |
 | **[MCP Integration](docs/MCP.md)** | Model Context Protocol server overview and links to client, tool, and bot docs | Natural language queries |
 | **[MCP Tool Reference](docs/MCP_TOOL_REFERENCE.md)** | Full MCP tool catalog, parameters, returns, and example prompts | Tool integration |

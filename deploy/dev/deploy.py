@@ -106,10 +106,15 @@ def seed():
         path.mkdir(mode=0o700, exist_ok=True)
 
 
-def build(pins):
+def check_runtime():
+    packages = VENV / "lib/python3.11/site-packages"
     require((VENV / "bin/python").resolve() == Path("/usr/bin/python3.11")
-            and (VENV / "lib/python3.11/site-packages").resolve().is_relative_to(VENV),
+            and packages.is_dir() and packages.resolve() == packages
+            and not any(packages.glob("*.pth")) and not any(packages.glob("*.egg-link")),
             "Wrong development interpreter or dependency path")
+
+
+def build(pins):
     release = RELEASES / (pins["swf-monitor"][:12] + "-" + uuid.uuid4().hex[:8])
     release.mkdir(mode=0o700)
     for name in ["swf-monitor", *sorted(PINNED)]:
@@ -175,6 +180,7 @@ def main():
         if action == "seed":
             seed()
             return
+        check_runtime()
         check_services()
         old = target(CURRENT)
         prior = target(PREVIOUS)
@@ -184,8 +190,14 @@ def main():
         if action == "rollback":
             require(prior and old, "No previous development release")
             release = prior
+            previous_pins = json.loads((release / "revisions.json").read_text())
+            for package in ("teamcomms-ai", "wrangle-ai"):
+                require(previous_pins[package] == pins[package],
+                        f"Rollback needs another environment for {package}")
         else:
             release = build(pins)
+        require(check_sources() == pins, "Sources changed during deployment")
+        check_runtime()
         check_services()
         try:
             activate(release)
