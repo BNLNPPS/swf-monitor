@@ -300,7 +300,7 @@
       : 'No tasks in flight at ' + site.name;
     const paused = site.paused;
     link.parentElement.replaceChildren(link, ...(paused ? [document.createTextNode(' · '),
-      anchor(paused.link, '', number(paused.count) + ' PAUSED', paused.detail)] : []));
+      anchor(paused.link, 'gold', number(paused.count) + ' PAUSED', paused.detail)] : []));
   }
 
   // A site's Production now lines by number at its title row's upper

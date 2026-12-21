@@ -40,7 +40,7 @@ def dashboard_document(request):
     return render_to_string('monitor_app/prod_dashboard.html', {
         'dashboard_record': record,
         'dashboard_config': config,
-        'dashboard_version': '20261221-paused-cards',
+        'dashboard_version': '20261221-paused-amber',
     }, request=request)
 
 

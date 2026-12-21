@@ -328,7 +328,7 @@ flight for it (`pcs/in-flight/?site=<name>`), the production tasks sent to its
 queues that have not ended, paused ones included. Its hover text lists
 the site's tasks on the task board by JEDI task id, in ascending order
 (`tasks[].sites`, COMP_SNAPSHOT.md, Tasks; Torre Wenaus, 2026-10-30).
-A site with paused tasks reads **TASKS · N PAUSED**; N PAUSED opens the
+A site with paused tasks reads **TASKS · N PAUSED**; N PAUSED, in amber, opens the
 task list at the queue's paused tasks, and its hover text gives when each
 was paused, by whom and why (`site.paused`; Torre Wenaus, 2026-12-21).
 
