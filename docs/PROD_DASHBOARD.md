@@ -400,8 +400,8 @@ record (Torre Wenaus, 2026-12-21): the newest eight rows, one for each day
 and working group or kind of activity, with its counts. Recommendations and
 plan decisions are colored as on the physics-live page: keep and include
 green, defer amber, retire purple. The title opens the page over the same
-week; a row's label and each of its counts open the page with that
-selection. New files and task submissions are left to Data arrivals and
+week; a row's label and each of its counts open the page on that day with
+that selection. New files and task submissions are left to Data arrivals and
 Tasks in flight.
 
 Data arrivals, the science reaching JLab over the last 24 hours (the

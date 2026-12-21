@@ -733,7 +733,7 @@ submissions, which `arrivals` and `tasks` carry.
   activity: a working group's recommendations for a campaign, a campaign's
   plan decisions, requests (new, reviewed, priorities set), a campaign's
   new editions, validation results. Each has `at` (ISO, its newest
-  record), `day`, `label`, `link` (the page with that selection), `detail`
+  record), `day`, `label`, `link` (the page on that day with that selection), `detail`
   and `parts`: a `count`, its `text`, its own `link`, and `choice`
   (`keep`, `defer`, `retire`, `cleared` or empty), which sets its color.
 

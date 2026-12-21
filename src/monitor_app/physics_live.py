@@ -1,6 +1,6 @@
 """Physics activity from the epicprod action stream (docs/ACTION_STREAM.md)."""
 from collections import Counter
-from datetime import timedelta
+from datetime import date, timedelta
 from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
@@ -194,7 +194,9 @@ def _panel_place(line):
         return (f"{group or 'Conveners'} on {campaign}", select, choice or 'plan update',
                 {**select, **({'recommendation': choice} if choice else {})})
     if activity == 'Plan decision':
-        return f'{campaign} plan', select, line.get('disposition') or 'plan update', select
+        choice = line.get('disposition')
+        return (f'{campaign} plan', select, choice or 'plan update',
+                {**select, **({'q': choice} if choice else {})})
     if activity == 'Campaign':
         return f'{campaign} campaign', select, 'new edition', select
     return activity, {'activity': activity}, line['detail'].split(' · ')[0] or 'received', select
@@ -202,16 +204,18 @@ def _panel_place(line):
 
 def day_rows(lines, link):
     """The lines counted by ET day and by group or kind of activity,
-    newest first. ``link`` makes a page URL from a selection."""
+    newest first. ``link`` makes a page URL from a selection, which here
+    always names the day."""
     rows = {}
     for line in lines:
         at = line['at'].astimezone(ET)
         label, select, what, part = _panel_place(line)
+        day = {'day': at.date().isoformat()}
         row = rows.setdefault((at.date(), label), {
-            'at': at.isoformat(), 'day': f'{at:%m/%d}', 'label': label, 'link': link(select),
+            'at': at.isoformat(), 'day': f'{at:%m/%d}', 'label': label, 'link': link({**day, **select}),
             'counts': Counter(), 'links': {}})
         row['counts'][what] += line.get('count') or 1
-        row['links'].setdefault(what, link(part))
+        row['links'].setdefault(what, link({**day, **part}))
     for row in rows.values():
         counts, links = row.pop('counts'), row.pop('links')
         rank = {c: i for i, c in enumerate(CHOICES + ['new', 'reviewed', 'priority set'])}
@@ -246,13 +250,19 @@ def physics_live(request):
     except ValueError:
         hours = WINDOW_H
     since = timezone.now() - timedelta(hours=hours)
+    try:
+        day = date.fromisoformat(request.GET.get('day', ''))
+    except ValueError:
+        day = None
     records, lines = activity_since(since)
+    if day:  # the dashboard's counts are a day's
+        lines = [line for line in lines if line['at'].astimezone(ET).date() == day]
     people = _people(records)
     for line in lines:
         line['who'] = _who(line['username'], people)
-    flt = NarrowingFilter(request.GET, FACETS, preserve=('hours',))
+    flt = NarrowingFilter(request.GET, FACETS, preserve=('hours', 'day') if day else ('hours',))
     shown = flt.annotate(lines, FACETS)
     return render(request, 'monitor_app/physics_live.html', {
-        'hours': hours, 'since': since, 'lines': lines,
+        'hours': hours, 'since': since, 'day': day, 'lines': lines,
         'shown': shown, 'narrowing_filter': flt.context(lines, FACETS, request),
     })

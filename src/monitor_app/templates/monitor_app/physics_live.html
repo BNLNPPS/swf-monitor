@@ -24,10 +24,10 @@
   <div class="d-flex flex-wrap align-items-center gap-3 mb-2">
     <h2>physics-live</h2>
     <nav class="window" aria-label="Time window">
-      <a class="btn btn-sm btn-outline-primary{% if hours == 24 %} active{% endif %}" data-hours="24" href="{% querystring hours=24 %}">Last 24 hours</a>
-      <a class="btn btn-sm btn-outline-primary{% if hours == 168 %} active{% endif %}" data-hours="168" href="{% querystring hours=168 %}">Last 7 days</a>
+      <a class="btn btn-sm btn-outline-primary{% if hours == 24 and not day %} active{% endif %}" data-hours="24" href="{% querystring hours=24 day=None %}">Last 24 hours</a>
+      <a class="btn btn-sm btn-outline-primary{% if hours == 168 and not day %} active{% endif %}" data-hours="168" href="{% querystring hours=168 day=None %}">Last 7 days</a>
     </nav>
-    <span>Since {{ since|date:"M j, H:i" }} ET</span>
+    <span>{% if day %}{{ day|date:"M j" }} only{% else %}Since {{ since|date:"M j, H:i" }} ET{% endif %}</span>
   </div>
   <p class="mb-2">A live feed of system actions and events of interest to physicists.
     Select a time to see the original record.</p>
@@ -71,6 +71,7 @@
     document.querySelectorAll('.physics-live a[data-hours]').forEach(function (link) {
       const url = new URL(location.href);
       url.searchParams.set('hours', link.dataset.hours);
+      url.searchParams.delete('day');
       link.href = url.href;
     });
   });

@@ -572,8 +572,8 @@
       const counts = element('span', 'physics-counts');
       (item.parts || []).forEach(part => counts.append(anchor(part.link,
         part.choice ? `choice-${part.choice}` : '', `${number(part.count)} ${part.text}`, item.detail)));
-      row.append(anchor(item.link, 'physics-label', item.label, item.detail),
-        element('span', 'physics-day muted', item.day), counts);
+      row.append(element('span', 'physics-day muted', item.day),
+        anchor(item.link, 'physics-label', item.label, item.detail), counts);
       return row;
     });
     panel.querySelector('.physics-list').replaceChildren(...(rows.length
