@@ -21,10 +21,11 @@ the top, with the primary campaign summary and daily assessment. Paused
 tasks appear below Tasks in flight. The campaign summary reads the same
 cached completion product as Nav: first delivery date, delivered events
 and bytes, and the number of physics configurations for the current
-campaign. OSG and GREX have
+campaign. OSG and JLab head the site panels, side by side, over the
+compact strip of OSG execution sites; Perlmutter and Google, then GREX
+and Canada follow in two columns (Torre Wenaus, 2026-12-21). Each has
 running, queued, pilot and hourly outcome figures, cylinders and
-12-hour history. OSG execution sites have their own compact strip.
-Perlmutter, Google, Compute Canada and JLab follow in two columns.
+12-hour history.
 Tasks in flight, epicprod-live, Production now and Science data occupy
 the remaining columns. Site panes open by default; Open and Close act
 on every site pane. Beside them a note reads "Numeric codes reference
