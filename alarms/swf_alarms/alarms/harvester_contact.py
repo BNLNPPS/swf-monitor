@@ -13,7 +13,9 @@ record, the outage would have shown here for all of them within the limit.
 """
 from __future__ import annotations
 
-from ..common import Detection
+from datetime import datetime, timedelta, timezone
+
+from ..common import Detection, et
 
 PARAMS = {
     # harvester_id values, comma separated: the instances ePIC production uses.
@@ -40,13 +42,14 @@ def detect(client, params):
             continue
         age = row.get("age_s")
         if age is None or age > limit * 60:
-            shown = "never" if age is None else f"{age / 3600:.1f} h ago" if age >= 7200 else f"{age // 60} min ago"
+            shown = ("has never reached PanDA" if age is None else
+                     f"last reached PanDA {et(datetime.now(timezone.utc) - timedelta(seconds=age))}")
             yield Detection(
                 dedupe_key=f"harvester:{instance}:silent",
-                subject=f"harvester {instance} ({row.get('hostname') or 'no host'}) last reached PanDA {shown}",
+                subject=f"harvester {instance} ({row.get('hostname') or 'no host'}) {shown}",
                 body_context=(
-                    f"The harvester {instance} on {row.get('hostname') or 'an unrecorded host'} last "
-                    f"reached the PanDA server at {row.get('lastupdate')} UTC (limit {limit} min). "
+                    f"The harvester {instance} on {row.get('hostname') or 'an unrecorded host'} "
+                    f"{shown} (limit {limit} min). "
                     "Its queues get no new work until it does. Its fetcher and communicator logs "
                     "name the failing call."),
                 extra_data={"instance": instance, "hostname": row.get("hostname"),

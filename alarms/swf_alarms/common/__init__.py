@@ -12,6 +12,19 @@ not by being entries in a central registry.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+ET = ZoneInfo("America/New_York")
+
+
+def et(moment: datetime) -> str:
+    """A time as an alarm states it. An event keeps the title and text of its
+    first detection, so they give the date and time, never an age such as
+    "5 days ago" (Torre Wenaus, 2026-12-21). A naive time is UTC."""
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=timezone.utc)
+    return moment.astimezone(ET).strftime("%Y-%m-%d %H:%M ET")
 
 
 @dataclass

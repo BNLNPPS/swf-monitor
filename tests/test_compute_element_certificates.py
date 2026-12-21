@@ -33,12 +33,13 @@ class ComputeElementCertificateTests(unittest.TestCase):
         self.assertEqual(self.detect(self.reading({'days': 30})), [])
 
     def test_the_warning_window_and_an_expired_certificate_raise(self):
-        for expires, words in (({'days': 5, 'hours': 1}, 'expires in 5 days'),
-                               ({'hours': 3}, 'expires in less than a day'),
-                               ({'days': -1, 'hours': -2}, 'expired 1 day ago')):
+        for expires, word, key in (({'days': 5, 'hours': 1}, 'expires', 'cert:' + CE),
+                                   ({'hours': 3}, 'expires', 'cert:' + CE),
+                                   ({'days': -1, 'hours': -2}, 'expired', 'cert:' + CE + ':expired')):
             found, = self.detect(self.reading(expires))
-            self.assertIn(words, found.subject)
-            self.assertEqual(found.dedupe_key, 'cert:' + CE)
+            date = (datetime.now(timezone.utc) + timedelta(**expires)).astimezone(alarm.ET).date()
+            self.assertTrue(found.subject.endswith(f'certificate {word} {date}'), found.subject)
+            self.assertEqual(found.dedupe_key, key)
             self.assertIn('InCommon RSA IGTF Server CA 3', found.body_context)
 
     def test_a_failed_read_keeps_the_last_good_one_for_a_day(self):
@@ -49,7 +50,7 @@ class ComputeElementCertificateTests(unittest.TestCase):
         never, = self.detect({'error': 'refused'})
         self.assertIn('unreadable', never.subject)
         still, = self.detect(self.reading({'days': 3}, {'hours': -30}, error='timed out'))
-        self.assertIn('expires in', still.subject)
+        self.assertIn('certificate expires ', still.subject)
 
 
 if __name__ == '__main__':

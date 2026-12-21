@@ -197,7 +197,8 @@ the postings"). The dashboard and the floor are read at a glance. The title
 says what happened and to what in under ten words. The detail is one or two
 short sentences: the finding, its scope and any open decision with its owner.
 Evidence goes in links and record ids, never in prose; leave out mechanism,
-chronology and arithmetic. A reason recorded for a pause, a feed switch or a
+chronology and arithmetic. A post gives dates and times, never "ago"
+(Torre Wenaus, 2026-12-21). A reason recorded for a pause, a feed switch or a
 core limit is shown verbatim as a Production now line (COMP_SNAPSHOT.md,
 Report), so it is one short clause:
 

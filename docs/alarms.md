@@ -63,6 +63,11 @@ entries, and 38 versions: 2 alarm configs, 67 events, 17,484 engine runs, and
 update, and the dashboard remains truthful. To stop an alarm algorithm entirely,
 archive the alarm row.
 
+An event keeps the title and text of its first detection. Both therefore
+state dates and times, never an age: "certificate expired 2026-12-13", not
+"expired 5 days ago" (Torre Wenaus, 2026-12-21: "do not use ago in fixed
+text, use dates"). `et()` in `swf_alarms.common` formats a time for a title.
+
 ## Adding a New Alarm
 
 1. Add `alarms/swf_alarms/alarms/<name>.py`.
@@ -137,7 +142,9 @@ took no pilots.
 
 The `tls_cert_expiry` detector raises a ping for a host certificate that is
 within `warn_days` (7) of expiry, expired, unreadable, or served without its
-intermediate. It covers two sets, each a parameter of the alarm entry,
+intermediate. An expiry reached while the warning stands is a new event: the
+"expires" event clears and an "expired" one is raised. The detector covers
+two sets, each a parameter of the alarm entry,
 `alarm_tls_cert_expiry`:
 
 - `hosts`: the PanDA, OSG and monitor service hosts and the storage doors,

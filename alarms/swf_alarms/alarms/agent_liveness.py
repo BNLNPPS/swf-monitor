@@ -18,7 +18,7 @@ positive (Torre Wenaus: "obv a false positive to be prevented").
 """
 from __future__ import annotations
 
-from ..common import Detection
+from ..common import Detection, et
 
 PARAMS = {
     # agent_type values in swf_systemagent, comma separated.
@@ -53,10 +53,11 @@ def detect(client, params):
             unclean = int(cur.fetchone()["n"])
 
             if newest is None or newest["last_heartbeat"] is None or float(newest["age_min"]) > max_age:
-                age = "never" if newest is None or newest["age_min"] is None else f"{float(newest['age_min']):.0f} min"
+                last = ("no heartbeat recorded" if newest is None or newest["last_heartbeat"] is None
+                        else f"last heartbeat {et(newest['last_heartbeat'])}")
                 yield Detection(
                     dedupe_key=f"agent:{agent_type}:silent",
-                    subject=f"{agent_type} agent silent: last heartbeat {age} ago (max {max_age} min)",
+                    subject=f"{agent_type} agent silent: {last} (max {max_age} min)",
                     body_context=(
                         f"No {agent_type} agent instance has heartbeated in {max_age} minutes. "
                         "Requests published to it are not being executed. Check "

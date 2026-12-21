@@ -11,9 +11,9 @@ source; the thresholds live with the record, not here.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
-from ..common import Detection
+from ..common import Detection, et
 
 PARAMS = {
     # A component older than this is a silent maintainer — its own alarm.
@@ -75,6 +75,17 @@ def _latest_platform(conn):
     return data or {}, row["assessed_at"]
 
 
+def _last_wrote(host, assessed_at):
+    """When the host's quietest daemon last wrote: its log's age at the time
+    of the host report."""
+    collected = host.get("collected_at")
+    at = datetime.fromisoformat(collected.replace("Z", "+00:00")) if collected else assessed_at
+    seconds = host.get("daemon_oldest_log_seconds")
+    if at is None or seconds is None:
+        return "at an unknown time"
+    return et(at - timedelta(seconds=float(seconds)))
+
+
 def detect(client, params):
     stale_after = float(params.get("stale_after_minutes", 20))
     min_running = int(params.get("min_running", 200))
@@ -111,8 +122,7 @@ def detect(client, params):
         if age_min > stale_after:
             yield Detection(
                 dedupe_key="platform:silent",
-                subject=(f"PanDA platform component silent for "
-                         f"{age_min:.0f} min"),
+                subject=f"PanDA platform component silent since {et(assessed_at)}",
                 body_context=(
                     "The platform maintainer has not published within the "
                     f"{stale_after:g}-minute window. The System-status "
@@ -212,7 +222,7 @@ def detect(client, params):
                              submit.get("daemon_oldest_log_seconds"),
                          "daemons": submit.get("daemons")}
                 detail = (f"{submit.get('daemon_oldest_name')} last wrote "
-                          f"{submit.get('daemon_oldest_log_seconds')} s ago")
+                          f"{_last_wrote(submit, assessed_at)}")
             else:
                 facts = {"harvester_process": submit.get("harvester_process"),
                          "schedd_process": submit.get("schedd_process")}
@@ -234,7 +244,7 @@ def detect(client, params):
                              srv.get("daemon_oldest_log_seconds"),
                          "daemons": srv.get("daemons")}
                 detail = (f"{srv.get('daemon_oldest_name')} last wrote "
-                          f"{srv.get('daemon_oldest_log_seconds')} s ago")
+                          f"{_last_wrote(srv, assessed_at)}")
             elif metric == "server_5xx":
                 facts = {"requests": srv.get("requests"),
                          "status_5xx": srv.get("status_5xx"),

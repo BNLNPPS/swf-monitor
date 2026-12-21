@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from ..common import Detection
+from ..common import Detection, et
 
 PARAMS = {
     # A snap for day D is stamped D 23:59:59 ET and written by the
@@ -54,7 +54,7 @@ def detect(client, params):
         yield Detection(
             dedupe_key="delivery_record:stale",
             subject=(f"campaign delivery record stale: newest daily snap "
-                     f"{age_hours:.1f} h old (max {max_age:g} h)"),
+                     f"{et(newest)} (max {max_age:g} h)"),
             body_context=(
                 "The daily delivered-data record behind the Snapper "
                 "campaign view has not advanced. The nightly "

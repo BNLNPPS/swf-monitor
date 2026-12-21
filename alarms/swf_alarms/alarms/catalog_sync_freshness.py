@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from ..common import Detection
+from ..common import Detection, et
 from ..common.actions import latest_action
 
 PARAMS = {
@@ -41,10 +41,10 @@ def detect(client, params):
         yield Detection(
             dedupe_key="catalog_sync:stale",
             subject=(f"catalog sync stale: last success "
-                     f"{age_hours:.1f} h ago (max {max_age:g} h)"),
+                     f"{et(ts)} (max {max_age:g} h)"),
             body_context=(
                 "The nightly catalog_sync chain has not completed "
-                f"successfully in {age_hours:.1f} hours. Check the ops agent "
+                f"successfully since {et(ts)}. Check the ops agent "
                 "and the epicprod action stream (Logs page, "
                 "app_name=epicprod) for step failures; run manually with "
                 "scripts/enqueue-ops-message.py catalog_sync."),

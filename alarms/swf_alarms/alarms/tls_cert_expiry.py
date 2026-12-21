@@ -27,9 +27,8 @@ from __future__ import annotations
 import json
 import subprocess
 from datetime import datetime, timedelta, timezone
-from zoneinfo import ZoneInfo
 
-from ..common import Detection
+from ..common import ET, Detection
 
 PARAMS = {
     # host or host:port, comma separated; port defaults to 443.
@@ -54,7 +53,6 @@ PARAMS = {
 }
 
 SEVERITY = "ping"
-ET = ZoneInfo("America/New_York")
 
 
 def _targets(raw):
@@ -125,10 +123,14 @@ def _expiry_problem(not_after, now, warn_days):
     days = (not_after - now).total_seconds() / 86400
     if days > warn_days:
         return None
-    count = int(abs(days))
-    span = f"{count} day{'' if count == 1 else 's'}" if count else "less than a day"
     date = not_after.astimezone(ET).strftime("%Y-%m-%d")
-    return f"expired {span} ago ({date})" if days < 0 else f"expires in {span} ({date})"
+    return f"{'expired' if days < 0 else 'expires'} {date}"
+
+
+def _key(name, not_after, now):
+    """An event keeps its first title, so an expiry reached while the warning
+    stands is a new event: "expires" clears and "expired" is raised."""
+    return f"cert:{name}" + (":expired" if not_after and not_after < now else "")
 
 
 def _utc(stamp):
@@ -173,7 +175,7 @@ def _compute_elements(client, params, now, warn_days):
         else:
             continue
         yield Detection(
-            dedupe_key=f"cert:{name}",
+            dedupe_key=_key(name, not_after, now),
             subject=f"{host}: compute element certificate {problem}",
             body_context=body,
             extra_data={"severity": SEVERITY, "host": host, "port": name.partition(":")[2],
@@ -220,11 +222,11 @@ def detect(client, params):
         if not problems:
             continue
         yield Detection(
-            dedupe_key=key,
+            dedupe_key=_key(f"{host}:{port}", facts["not_after"], now),
             subject=f"{label}: certificate {'; '.join(problems)}",
             body_context=(
                 f"Certificate for {label}, issued by {issuer}, valid to "
-                f"{expiry} ({int(days_left)} days from now). "
+                f"{expiry}. "
                 + ("Renew the host certificate; the event clears on the "
                    "tick after the new certificate is served. "
                    if days_left <= warn_days else "")
