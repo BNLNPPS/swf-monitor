@@ -153,8 +153,8 @@ Google's history uses core units throughout. Its minimum ceiling is 15;
 the running-core and core-outcome peaks raise that ceiling as needed. This
 history scale is separate from the 100-core running pillar.
 
-Weekly average running cores appear on the active OSG and GREX title
-rows. They are time-weighted from Snapper's recorded running-core curves,
+Weekly average running cores appear on the OSG, JLab and GREX title
+rows; while JLab carries a status label, the label takes their place. They are time-weighted from Snapper's recorded running-core curves,
 excluding collection gaps and stale intervals. OSG includes its retired
 production queue over the historical window. The initial record is a
 small static seed; a lazy request uses the existing Snapper series

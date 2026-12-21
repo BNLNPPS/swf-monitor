@@ -411,7 +411,10 @@
     // core limit, fair share and feed switch among them), then the weekly
     // average in grey (PROD_DASHBOARD.md).
     const weekly = panel.querySelector('.weekly-cores');
-    if (weekly) config.setWeeklyOverride(weekly, null);
+    if (weekly) {
+      config.setWeeklyOverride(weekly, null);
+      weekly.style.display = status && site.status_label ? 'none' : '';  // a status label takes its place
+    }
     panel.querySelectorAll('.site-fair-share').forEach(node => node.remove());
     renderNotices(panel, site.notices || []);
     const pillars = panel.querySelectorAll('.queuepillar.svgcolumn');

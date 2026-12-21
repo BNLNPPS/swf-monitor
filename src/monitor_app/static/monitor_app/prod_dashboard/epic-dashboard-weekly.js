@@ -71,7 +71,8 @@
   const headers = new Map();
   document.querySelectorAll('.site .panelhead').forEach(header => {
     const name = header.closest('.site').dataset.siteKey || header.querySelector('strong').textContent.trim();
-    if (!(name in sites) || header.querySelector('.site-status')) return;
+    // The two sites of the top row; the lower rows' title rows carry a status.
+    if (!(name in sites) || (header.querySelector('.site-status') && !header.closest('#sites'))) return;
     const label = document.createElement('span');
     label.className = 'weekly-cores right small';
     label.textContent = '… avg cores/1wk';
