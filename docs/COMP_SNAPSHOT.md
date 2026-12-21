@@ -730,7 +730,7 @@ submissions, which `arrivals` and `tasks` carry.
 - `window_hours` (168), `updates` (the lines counted), `rows` (the rows
   they make) and `link` (the page over the same window).
 - `items`, the newest eight rows, one for each ET day and group or kind of
-  activity: a working group's recommendations for a campaign, a campaign's
+  activity: a working group's recommendations, a campaign's
   plan decisions, requests (new, reviewed, priorities set), a campaign's
   new editions, validation results. Each has `at` (ISO, its newest
   record), `day`, `label`, `link` (the page on that day with that selection), `detail`

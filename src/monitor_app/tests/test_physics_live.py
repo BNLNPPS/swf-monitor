@@ -84,9 +84,9 @@ def test_dashboard_rows_count_a_day_by_group_and_link_each_count():
         dict(activity='Plan decision', campaign='26.12', disposition='include', at=next_day_utc),
     ], lambda select: '?' + '&'.join(f'{k}={v}' for k, v in select.items()))
     assert [r['detail'] for r in rows] == [
-        'EDT on 26.12, 12/18: 2 keep, 1 retire; last at 18:12 ET',
+        'EDT, 12/18: 2 keep, 1 retire; last at 18:12 ET',
         'Requests, 12/17: 1 new, 2 priorities set; last at 21:00 ET',
         '26.12 plan, 12/17: 1 include; last at 21:00 ET']
     assert rows[0]['parts'][1]['link'] == (
-        '?day=2026-12-18&activity=Recommendation&campaign=26.12&group=EDT&recommendation=retire')
+        '?day=2026-12-18&activity=Recommendation&group=EDT&recommendation=retire')
     assert rows[1]['parts'][1]['link'] == '?day=2026-12-17&activity=Priority'

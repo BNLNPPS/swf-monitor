@@ -185,14 +185,13 @@ def _panel_place(line):
     if activity in REQUESTS.values():
         what = {'Request': 'new', 'Request review': 'reviewed', 'Priority': 'priority set'}[activity]
         return 'Requests', {'q': 'Request'}, what, {'activity': activity}
-    select = {'activity': activity, **({'campaign': campaign} if campaign else {})}
     if activity == 'Recommendation':
         group = (line.get('groups') or [''])[0]
-        if group:
-            select['group'] = group
+        select = {'activity': activity, **({'group': group} if group else {})}
         choice = line.get('recommendation')
-        return (f"{group or 'Conveners'} on {campaign}", select, choice or 'plan update',
+        return (group or 'Conveners', select, choice or 'plan update',
                 {**select, **({'recommendation': choice} if choice else {})})
+    select = {'activity': activity, **({'campaign': campaign} if campaign else {})}
     if activity == 'Plan decision':
         choice = line.get('disposition')
         return (f'{campaign} plan', select, choice or 'plan update',
