@@ -570,8 +570,8 @@
     const rows = list(physics).map(item => {
       const row = element('div', 'physics-row');
       const counts = element('span', 'physics-counts');
-      (item.parts || []).forEach(part => counts.append(anchor(part.link,
-        part.choice ? `choice-${part.choice}` : '', `${number(part.count)} ${part.text}`, item.detail)));
+      (item.parts || []).forEach(part => counts.append(anchor(part.link, '',
+        `${number(part.count)} ${part.text}`, item.detail)));
       row.append(element('span', 'physics-day muted', item.day),
         anchor(item.link, 'physics-label', item.label, item.detail), counts);
       return row;

@@ -219,8 +219,7 @@ def day_rows(lines, link):
     for row in rows.values():
         counts, links = row.pop('counts'), row.pop('links')
         rank = {c: i for i, c in enumerate(CHOICES + ['new', 'reviewed', 'priority set'])}
-        row['parts'] = [{'count': counts[w], 'text': _plural(w, counts[w]), 'link': links[w],
-                         'choice': 'keep' if w == 'include' else w if w in CHOICES else ''}
+        row['parts'] = [{'count': counts[w], 'text': _plural(w, counts[w]), 'link': links[w]}
                         for w in sorted(counts, key=lambda w: rank.get(w, len(rank)))]
         said = ', '.join(f"{p['count']:,} {p['text']}" for p in row['parts'])
         row['detail'] = f"{row['label']}, {row['day']}: {said}; last at {row['at'][11:16]} ET"

@@ -99,7 +99,7 @@ tasks             {link, items: [{id, name, at, level, title, counts, detail, si
   counts          {ungenerated, queued, running, finished, failed}
 physics           {window_hours, updates, rows, link,
                    items: [{at, day, label, link, detail,
-                            parts: [{count, text, link, choice}]}]}
+                            parts: [{count, text, link}]}]}
 trends            {window_hours, bin_minutes, t[], sampled_at, source_as_of,
                    gaps[], sites[], link}
   sites[]         {id, name, running[], queued[], finished[], failed[], detail}
@@ -734,8 +734,7 @@ submissions, which `arrivals` and `tasks` carry.
   plan decisions, requests (new, reviewed, priorities set), a campaign's
   new editions, validation results. Each has `at` (ISO, its newest
   record), `day`, `label`, `link` (the page on that day with that selection), `detail`
-  and `parts`: a `count`, its `text`, its own `link`, and `choice`
-  (`keep`, `defer`, `retire`, `cleared` or empty), which sets its color.
+  and `parts`: a `count`, its `text` and its own `link`.
 
 As on the page, a configuration counts once per group, at the group's
 latest recommendation in the window, so a later change lowers an earlier

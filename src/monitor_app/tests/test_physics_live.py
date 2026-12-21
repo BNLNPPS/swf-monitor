@@ -90,4 +90,3 @@ def test_dashboard_rows_count_a_day_by_group_and_link_each_count():
     assert rows[0]['parts'][1]['link'] == (
         '?day=2026-12-18&activity=Recommendation&campaign=26.12&group=EDT&recommendation=retire')
     assert rows[1]['parts'][1]['link'] == '?day=2026-12-17&activity=Priority'
-    assert rows[2]['parts'][0]['choice'] == 'keep'

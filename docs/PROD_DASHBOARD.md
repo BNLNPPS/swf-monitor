@@ -397,9 +397,9 @@ Done tasks are green; finished tasks with lost input files are amber.
 The physics-live panel, below Completed tasks and above Data arrivals,
 shows the last seven days of physics activity from the snapshot's `physics`
 record (Torre Wenaus, 2026-12-21): the newest eight rows, one for each day
-and working group or kind of activity, with its counts. Recommendations and
-plan decisions are colored as on the physics-live page: keep and include
-green, defer amber, retire purple. The title opens the page over the same
+and working group or kind of activity, with its counts. All counts share one
+neutral color, since a recommendation or plan decision is not a judgment of
+quality (Torre Wenaus, 2026-12-21). The title opens the page over the same
 week; a row's label and each of its counts open the page on that day with
 that selection. New files and task submissions are left to Data arrivals and
 Tasks in flight.
