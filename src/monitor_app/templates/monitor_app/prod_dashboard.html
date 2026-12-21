@@ -309,7 +309,7 @@ header #site-controls{position:absolute;left:0;top:49px;margin:0}
 
 .exec .pillar-break:after{top:50%;height:1px;background:#a9b2b8;border:0}
 
-#flight-column #paused-top,#flight-column #completed-tasks,#flight-column #pc-arrivals{position:static;flex:none;width:260px;max-width:260px;margin:0}
+#flight-column #paused-top,#flight-column #completed-tasks,#flight-column #physics-live,#flight-column #pc-arrivals{position:static;flex:none;width:260px;max-width:260px;margin:0}
 #campaign-summary{flex:0 0 154px;width:154px;min-width:0}
 #campaign-summary .campaign-since{font-size:9px;line-height:11px;margin-top:3px}
 #campaign-summary .campaign-totals{font-size:9px;line-height:15px;white-space:nowrap}
@@ -317,13 +317,19 @@ header #site-controls{position:absolute;left:0;top:49px;margin:0}
 #campaign-summary .campaign-totals b+ b{margin-left:6px}
 #campaign-summary .campaign-configs{font-size:10px;line-height:12px}
 
-#flight-column #paused-top,#flight-column #completed-tasks,#flight-column #pc-arrivals{background:var(--panel);border:1px solid var(--line);padding:0;align-self:stretch}
-#flight-column #paused-top .panelhead,#completed-tasks .panelhead,#pc-arrivals .panelhead{display:flex;align-items:center;height:26px;padding:0 8px;border-bottom:1px solid #24333e}
-#flight-column #paused-top .panelhead strong,#completed-tasks .panelhead strong,#pc-arrivals .panelhead strong{font-size:13px;font-weight:600;line-height:normal;color:var(--ink);letter-spacing:.3px;text-transform:none}
-#flight-column #paused-top .paused-list,#completed-tasks .completed-list,#pc-arrivals .arrivals-list{padding:6px 8px}
+#flight-column #paused-top,#flight-column #completed-tasks,#flight-column #physics-live,#flight-column #pc-arrivals{background:var(--panel);border:1px solid var(--line);padding:0;align-self:stretch}
+#flight-column #paused-top .panelhead,#completed-tasks .panelhead,#physics-live .panelhead,#pc-arrivals .panelhead{display:flex;align-items:center;height:26px;padding:0 8px;border-bottom:1px solid #24333e}
+#flight-column #paused-top .panelhead strong,#completed-tasks .panelhead strong,#physics-live .panelhead strong,#pc-arrivals .panelhead strong{font-size:13px;font-weight:600;line-height:normal;color:var(--ink);letter-spacing:.3px;text-transform:none}
+#flight-column #paused-top .paused-list,#completed-tasks .completed-list,#physics-live .physics-list,#pc-arrivals .arrivals-list{padding:6px 8px}
 #completed-tasks .completed-list{display:flex;flex-wrap:wrap;gap:.4em .65em;font-size:11px}
 #completed-tasks .completed-task{font-size:inherit;line-height:1.3;white-space:nowrap}
 #completed-tasks .completed-count{font-size:11px}
+#physics-live .physics-list{display:flex;flex-direction:column;gap:5px;font-size:11px}
+#physics-live .physics-row{display:grid;grid-template-columns:1fr auto;column-gap:6px;align-items:baseline;line-height:1.3}
+#physics-live .physics-counts{grid-column:1/-1;display:flex;flex-wrap:wrap;column-gap:.8em;color:var(--muted)}
+#physics-live .choice-keep{color:var(--green)}
+#physics-live .choice-defer{color:var(--gold)}
+#physics-live .choice-retire{color:#c79bd6}
 #pc-arrivals .arrivals-count{font-size:11px}
 #pc-arrivals .arrivals-list{display:flex;flex-direction:column;gap:4px;font-size:11px}
 #pc-arrivals .arrival-row{display:grid;grid-template-columns:1fr auto auto;column-gap:6px;align-items:baseline;line-height:1.3}

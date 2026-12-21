@@ -83,10 +83,11 @@ sites[]           {id, name, status, capacity, capacity_source, in_use,
 storage[]         {id, name, holds, status, counts,
                    arrived_1h, bytes_1h, events_1h, arrived_by_kind_1h,
                    failed_1h, pending, pending_parts, pending_at,
-                   latest_arrival_s, flow, by_site[], capacity, rses[],
-                   health, links}
+                   latest_arrival_s, flow, by_site[], capacity,
+                   capacity_total, rses[], health, links}
   by_site[]       {site, arrived_1h, bytes_1h, failed_1h}
-  capacity        {rse, used_bytes, limit_bytes, fraction, as_of}
+  capacity        {rse, used_bytes, limit_bytes, fraction, as_of, fill}
+  capacity_total  {used_bytes, limit_bytes, fraction, fill, stores[]}
   rses[]          {id, name, type, used_bytes, limit_bytes, fraction,
                    files, as_of}
 report            {text, items: [{level, text, link}],
@@ -96,6 +97,9 @@ live              {link, hours, items: [{id, at, level, title, detail, link}],
                    counts: [{level, count, link}]}
 tasks             {link, items: [{id, name, at, level, title, counts, detail, sites, queues, link}]}
   counts          {ungenerated, queued, running, finished, failed}
+physics           {window_hours, updates, rows, link,
+                   items: [{at, day, label, link, detail,
+                            parts: [{count, text, link, choice}]}]}
 trends            {window_hours, bin_minutes, t[], sampled_at, source_as_of,
                    gaps[], sites[], link}
   sites[]         {id, name, running[], queued[], finished[], failed[], detail}
@@ -366,6 +370,12 @@ EPICPROD_PAYLOAD.md):
   hours: the production account's usage, its limit and the fraction,
   with the usage record's time. On 2026-10-22 BNL-XRD held 582.6 TB
   against a limit of 750 TB.
+- `capacity_total`: the usage and limits of the two laboratories' stores
+  added together, BNL-XRD and EIC-XRD at JLab (`SCIENCE_RSES`), with the
+  fraction, each store's own figures in `stores` and the fullest major
+  store in `fill`. It is the dashboard's science storage figure (Torre
+  Wenaus, 2026-12-21), and `null` when either store has no usage or
+  limit.
 
 For `bnl-rucio`, from the PanDA job and file tables over the jobs that
 ended in the last hour:
@@ -707,6 +717,29 @@ Quiet end).
   (`pcs.physics_config.summary`: process, beams, Q², generator, sample,
   background, requesters), found through the task's PCS link or the
   composed identity its name carries; empty for a task PCS does not know.
+
+### Physics
+
+`physics` is the last seven days of physics activity, for the dashboard's
+panel above Data arrivals (Torre Wenaus, 2026-12-21). The records and their
+lines are those of the physics-live page
+([ACTION_STREAM.md](ACTION_STREAM.md), Physics view), selected by the same
+code (`physics_live.activity_since`), without the file arrivals and task
+submissions, which `arrivals` and `tasks` carry.
+
+- `window_hours` (168), `updates` (the lines counted), `rows` (the rows
+  they make) and `link` (the page over the same window).
+- `items`, the newest eight rows, one for each ET day and group or kind of
+  activity: a working group's recommendations for a campaign, a campaign's
+  plan decisions, requests (new, reviewed, priorities set), a campaign's
+  new editions, validation results. Each has `at` (ISO, its newest
+  record), `day`, `label`, `link` (the page with that selection), `detail`
+  and `parts`: a `count`, its `text`, its own `link`, and `choice`
+  (`keep`, `defer`, `retire`, `cleared` or empty), which sets its color.
+
+As on the page, a configuration counts once per group, at the group's
+latest recommendation in the window, so a later change lowers an earlier
+day's count.
 
 ### Arrivals
 

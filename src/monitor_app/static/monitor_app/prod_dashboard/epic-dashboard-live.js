@@ -556,7 +556,28 @@
       'completed-task ' + (task.status === 'done' ? 'green' : 'gold'), task.id, task.detail));
     document.querySelector('#completed-tasks .completed-list').replaceChildren(...(finished.length
       ? finished : [element('span', 'small muted', completed ? 'None' : 'Unavailable')]));
+    renderPhysics(record.physics);
     renderArrivals(record.arrivals);
+  }
+
+  // The week's physics activity, a row for each day and group or kind,
+  // newest first; the label and every count open that selection of the page.
+  function renderPhysics(physics) {
+    const panel = document.getElementById('physics-live');
+    if (!panel) return;
+    if (physics) panel.querySelector('.physics-title').replaceChildren(
+      anchor(physics.link, '', 'physics-live', 'Requests, reviews, recommendations and plan decisions'));
+    const rows = list(physics).map(item => {
+      const row = element('div', 'physics-row');
+      const counts = element('span', 'physics-counts');
+      (item.parts || []).forEach(part => counts.append(anchor(part.link,
+        part.choice ? `choice-${part.choice}` : '', `${number(part.count)} ${part.text}`, item.detail)));
+      row.append(anchor(item.link, 'physics-label', item.label, item.detail),
+        element('span', 'physics-day muted', item.day), counts);
+      return row;
+    });
+    panel.querySelector('.physics-list').replaceChildren(...(rows.length
+      ? rows : [element('span', 'small muted', physics ? 'None' : 'Unavailable')]));
   }
 
   // Science reaching JLab over 24 hours, one row per physics configuration,
@@ -613,13 +634,14 @@
           {key: 'files', values: trendModel.hourly(science.flow.files, record.trends?.bin_minutes)},
         ], {count: times.length}), times);
       } else plot(document.querySelector('#storage .plot'), null, []);
-      const capacity = science.capacity;
+      const capacity = science.capacity_total;
       if (capacity) {
         const detail = document.querySelector('.science-storage .small');
         const store = capacity.fill;
         const used = element('b', store && store.level !== 'green' ? color(store.level) : '',
           number(capacity.used_bytes == null ? null : capacity.used_bytes / 1e12));
-        if (store) used.title = 'Fullest major store: ' + store.rse + ' ' + number(store.fraction * 100) + '%';
+        used.title = capacity.stores.map(row => `${row.name} ${number(row.used_bytes / 1e12)} of ${number(row.limit_bytes / 1e12)} TB`)
+          .concat(store ? `Fullest major store: ${store.rse} ${number(store.fraction * 100)}%` : []).join('\n');
         detail.replaceChildren(used, document.createTextNode(' / ' + number(capacity.limit_bytes == null ? null : capacity.limit_bytes / 1e12) +
           ' TB · ' + number(capacity.fraction == null ? null : capacity.fraction * 100) + '%'));
         const fill = document.querySelector('.science-storage .storefill i');

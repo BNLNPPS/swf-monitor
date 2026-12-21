@@ -311,10 +311,11 @@ hover, its task's detail, which names the queue in its short form; the
 row's links carry no hover of their own (Torre Wenaus, 2026-10-29). The jobs title and
 completion chart follow task and execute-site filters; a whole-queue
 pie is omitted for a narrower selection. Task file totals open the task accounting rather than a
-job count. Storage capacity links select BNL-XRD and the capacity view.
-The science storage figure (terabytes used) is yellow when a major store,
+job count. Science storage is the usage and quota of BNL-XRD and EIC-XRD
+(JLab) together; its tooltip gives each, and its link opens the capacity
+view. The figure (terabytes used) is yellow when a major store,
 one holding at least a tenth of the science data, is 88% full or more,
-and red at 94% (Torre Wenaus, 2026-10-29); its tooltip names the fullest
+and red at 94% (Torre Wenaus, 2026-10-29); the tooltip names the fullest
 major store.
 The Pressure front's ready figure is yellow when fewer than five
 production tasks are ready, none included (Torre Wenaus, 2026-10-29).
@@ -393,9 +394,19 @@ the title-row count opens the day's production task list. Hover text
 carries the task's completion status, queue, end time and file outcomes.
 Done tasks are green; finished tasks with lost input files are amber.
 
+The physics-live panel, below Completed tasks and above Data arrivals,
+shows the last seven days of physics activity from the snapshot's `physics`
+record (Torre Wenaus, 2026-12-21): the newest eight rows, one for each day
+and working group or kind of activity, with its counts. Recommendations and
+plan decisions are colored as on the physics-live page: keep and include
+green, defer amber, retire purple. The title opens the page over the same
+week; a row's label and each of its counts open the page with that
+selection. New files and task submissions are left to Data arrivals and
+Tasks in flight.
+
 Data arrivals, the science reaching JLab over the last 24 hours (the
 Completed tasks window), appear
-below Completed tasks,
+below physics-live,
 one row per physics configuration, newest arrival first, from the
 snapshot's `arrivals` record (Torre Wenaus, 2026-10-24). A row reads the
 physics in short (`label`), the RECO files registered in the window and

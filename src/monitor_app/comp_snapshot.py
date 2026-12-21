@@ -85,6 +85,9 @@ ES_CLOSE_REGISTERED = ('registered', 'diverted')
 # The production output RSE: every production configuration names it as
 # OUT_RSE (swf-epicprod RUCIO_FAILOVER_STASH.md).
 OUTPUT_RSE = 'BNL-XRD'
+# The two laboratories' stores, whose usage and quotas the dashboard adds up
+# as science storage (Torre Wenaus, 2026-12-21).
+SCIENCE_RSES = ('BNL-XRD', 'EIC-XRD')
 # A daily assessment's verdict as a health level (swf-epicprod
 # EPICPROD_ASSESSMENTS.md: ok | attention | alarm).
 VERDICT_LEVELS = {'ok': 'green', 'attention': 'amber', 'alarm': 'red'}
@@ -1282,6 +1285,7 @@ class _Build:
              'flow': flow,
              'by_site': site_rows(jlab_sites),
              'capacity': (capacity or {}).get('output'),
+             'capacity_total': (capacity or {}).get('science'),
              'rses': (capacity or {}).get('rses') or [],
              'health': _health({'registration': reg_part, 'latest_arrival': arrival}),
              'links': {'storage': f'{PUBLIC}/panda/storage-doors/',
@@ -1531,12 +1535,18 @@ def build():
         'tasks': b.part('tasks', lambda: b.floor_tasks(site_name, alarms, site_of), None),
         'paused': b.part('paused', lambda: b.paused_tasks(site_name), None),
         'completed': b.part('completed', lambda: b.completed_tasks(site_name), None),
+        'physics': b.part('physics', lambda: _physics_panel(b.now), None),
         'arrivals': b.part('arrivals', lambda: b.pc_arrivals(site_name), None),
         'trends': b.part('trends', lambda: _trends(trend), None),
         'errors': b.errors,
     }
     record['build_seconds'] = round(time.monotonic() - t0, 2)
     return record
+
+
+def _physics_panel(now):
+    from .physics_live import panel  # the page imports this module's helpers
+    return panel(now, PUBLIC)
 
 
 def _ready_tasks():
@@ -2244,7 +2254,21 @@ def _storage_capacity():
                    for r in rses if r['name'] == OUTPUT_RSE), None)
     if output:
         output['fill'] = _storage_fill(rses)
-    return {'output': output, 'rses': rses}
+    return {'output': output, 'rses': rses, 'science': _science_capacity(rses)}
+
+
+def _science_capacity(rses):
+    """Usage and quota of the two laboratories' stores together; no figure
+    when either has none, since a partial sum would read as the total."""
+    stores = [r for r in rses if r['name'] in SCIENCE_RSES
+              and r['used_bytes'] is not None and r['limit_bytes']]
+    if len(stores) < len(SCIENCE_RSES):
+        return None
+    used, limit = (sum(r[k] for r in stores) for k in ('used_bytes', 'limit_bytes'))
+    return {'used_bytes': used, 'limit_bytes': limit, 'fraction': round(used / limit, 4),
+            'fill': _storage_fill(rses),
+            'stores': [{k: r[k] for k in ('name', 'used_bytes', 'limit_bytes', 'fraction', 'as_of')}
+                       for r in stores]}
 
 
 # A major store holds at least this share of the science data; the science

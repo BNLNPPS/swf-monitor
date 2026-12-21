@@ -1,5 +1,8 @@
 """Physics activity from the epicprod action stream (docs/ACTION_STREAM.md)."""
+from collections import Counter
 from datetime import timedelta
+from urllib.parse import urlencode
+from zoneinfo import ZoneInfo
 
 from django.shortcuts import render
 from django.urls import reverse
@@ -34,6 +37,12 @@ ACTIONS = {
     'rucio_arrivals': 'New files',
     'validation_result_received': 'Validation',
 }
+# The dashboard's panel (docs/PROD_DASHBOARD.md): its Data arrivals and Tasks
+# in flight panels already show new files and submissions.
+PANEL_ACTIONS = [a for a in ACTIONS if a not in ('rucio_arrivals', 'evgen_task_submit')]
+PANEL_LINES = 8
+CHOICES = ['include', 'keep', 'defer', 'retire', 'cleared']
+ET = ZoneInfo('America/New_York')
 GROUP_CODES = {name: code for code, name in CONVENER_GROUPS.items()}
 FACETS = [
     Facet('recommendation', 'Recommendation', lambda r: r.get('recommendation'),
@@ -130,6 +139,7 @@ def _lines(records, requests, tasks):
             if not extra.get('minted_editions'):
                 continue
             parts = [dict(campaign=key, label=extra.get('release') or key,
+                          count=extra['minted_editions'],
                           detail=f"New editions: {extra['minted_editions']}")]
         else:
             task = tasks.get(key)
@@ -147,16 +157,13 @@ def _lines(records, requests, tasks):
                        activity=ACTIONS[action], username=extra.get('username'))
 
 
-def physics_live(request):
-    try:
-        hours = max(1, min(MAX_WINDOW_H, int(request.GET.get('hours', WINDOW_H))))
-    except ValueError:
-        hours = WINDOW_H
-    since = timezone.now() - timedelta(hours=hours)
+def activity_since(since, actions=ACTIONS):
+    """The successful physics records since ``since``, newest first, and
+    their lines, for the page and the dashboard's panel."""
     # A request review or a delivery can be quiet on the operations channel.
     records = list(AppLog.objects.filter(
         app_name=EPICPROD_APP_NAME, timestamp__gte=since,
-        extra_data__outcome='ok', extra_data__action__in=list(ACTIONS),
+        extra_data__outcome='ok', extra_data__action__in=list(actions),
     ).order_by('-timestamp', '-id').values('id', 'timestamp', 'message', 'extra_data'))
     ids = {r['extra_data'].get('subject_key') for r in records
            if r['extra_data']['action'] in REQUESTS}
@@ -168,8 +175,79 @@ def physics_live(request):
         dataset__composed_name__in=names).select_related(
             'campaign', 'dataset__physics_config__physics_tag',
             'dataset__physics_config__background_tag')}
+    return records, list(_lines(records, requests, tasks))
+
+
+def _panel_place(line):
+    """Where a line counts on the panel: the row's label, the page's
+    selection for the row, what is counted, and the selection for that."""
+    activity, campaign = line['activity'], line.get('campaign') or ''
+    if activity in REQUESTS.values():
+        what = {'Request': 'new', 'Request review': 'reviewed', 'Priority': 'priority set'}[activity]
+        return 'Requests', {'q': 'Request'}, what, {'activity': activity}
+    select = {'activity': activity, **({'campaign': campaign} if campaign else {})}
+    if activity == 'Recommendation':
+        group = (line.get('groups') or [''])[0]
+        if group:
+            select['group'] = group
+        choice = line.get('recommendation')
+        return (f"{group or 'Conveners'} on {campaign}", select, choice or 'plan update',
+                {**select, **({'recommendation': choice} if choice else {})})
+    if activity == 'Plan decision':
+        return f'{campaign} plan', select, line.get('disposition') or 'plan update', select
+    if activity == 'Campaign':
+        return f'{campaign} campaign', select, 'new edition', select
+    return activity, {'activity': activity}, line['detail'].split(' · ')[0] or 'received', select
+
+
+def day_rows(lines, link):
+    """The lines counted by ET day and by group or kind of activity,
+    newest first. ``link`` makes a page URL from a selection."""
+    rows = {}
+    for line in lines:
+        at = line['at'].astimezone(ET)
+        label, select, what, part = _panel_place(line)
+        row = rows.setdefault((at.date(), label), {
+            'at': at.isoformat(), 'day': f'{at:%m/%d}', 'label': label, 'link': link(select),
+            'counts': Counter(), 'links': {}})
+        row['counts'][what] += line.get('count') or 1
+        row['links'].setdefault(what, link(part))
+    for row in rows.values():
+        counts, links = row.pop('counts'), row.pop('links')
+        rank = {c: i for i, c in enumerate(CHOICES + ['new', 'reviewed', 'priority set'])}
+        row['parts'] = [{'count': counts[w], 'text': _plural(w, counts[w]), 'link': links[w],
+                         'choice': 'keep' if w == 'include' else w if w in CHOICES else ''}
+                        for w in sorted(counts, key=lambda w: rank.get(w, len(rank)))]
+        said = ', '.join(f"{p['count']:,} {p['text']}" for p in row['parts'])
+        row['detail'] = f"{row['label']}, {row['day']}: {said}; last at {row['at'][11:16]} ET"
+    return list(rows.values())
+
+
+def _plural(what, count):
+    several = {'priority set': 'priorities set', 'new edition': 'new editions',
+               'plan update': 'plan updates'}
+    return several.get(what, what) if count != 1 else what
+
+
+def panel(now, site):
+    """The dashboard's physics-live panel: the last week's activity, a row
+    for each day and group or kind (docs/COMP_SNAPSHOT.md, Physics)."""
+    def link(select):
+        return f"{site}/logs/physics-live/?{urlencode({'hours': MAX_WINDOW_H, **select})}"
+    lines = activity_since(now - timedelta(hours=MAX_WINDOW_H), PANEL_ACTIONS)[1]
+    rows = day_rows(lines, link)
+    return {'window_hours': MAX_WINDOW_H, 'updates': len(lines), 'rows': len(rows),
+            'link': link({}), 'items': rows[:PANEL_LINES]}
+
+
+def physics_live(request):
+    try:
+        hours = max(1, min(MAX_WINDOW_H, int(request.GET.get('hours', WINDOW_H))))
+    except ValueError:
+        hours = WINDOW_H
+    since = timezone.now() - timedelta(hours=hours)
+    records, lines = activity_since(since)
     people = _people(records)
-    lines = list(_lines(records, requests, tasks))
     for line in lines:
         line['who'] = _who(line['username'], people)
     flt = NarrowingFilter(request.GET, FACETS, preserve=('hours',))

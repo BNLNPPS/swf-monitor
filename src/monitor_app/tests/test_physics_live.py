@@ -6,7 +6,7 @@ from unittest.mock import patch
 from django.http import QueryDict
 
 from monitor_app.narrowing_filter import NarrowingFilter
-from monitor_app.physics_live import FACETS, _lines
+from monitor_app.physics_live import FACETS, _lines, day_rows
 
 
 def record(pk, action, **extra):
@@ -70,3 +70,24 @@ def test_bookmarked_week_keeps_all_choices_and_the_window():
     assert [(i['value'], i['count']) for i in bar['items']] == [('keep', 0), ('defer', 1)]
     assert 'hours=168' in bar['items'][1]['url']
     assert context['clear_url'] == '/logs/physics-live/?hours=168'
+
+
+def test_dashboard_rows_count_a_day_by_group_and_link_each_count():
+    late = datetime(2026, 12, 18, 23, 12, tzinfo=timezone.utc)   # 18:12 ET
+    next_day_utc = datetime(2026, 12, 18, 2, 0, tzinfo=timezone.utc)  # 12/17 21:00 ET
+    keep = dict(activity='Recommendation', groups=['EDT'], campaign='26.12', recommendation='keep')
+    rows = day_rows([
+        dict(keep, at=late, recommendation='retire'), dict(keep, at=late), dict(keep, at=late),
+        dict(activity='Request', groups=[], at=next_day_utc),
+        dict(activity='Priority', groups=[], at=next_day_utc),
+        dict(activity='Priority', groups=[], at=next_day_utc),
+        dict(activity='Plan decision', campaign='26.12', disposition='include', at=next_day_utc),
+    ], lambda select: '?' + '&'.join(f'{k}={v}' for k, v in select.items()))
+    assert [r['detail'] for r in rows] == [
+        'EDT on 26.12, 12/18: 2 keep, 1 retire; last at 18:12 ET',
+        'Requests, 12/17: 1 new, 2 priorities set; last at 21:00 ET',
+        '26.12 plan, 12/17: 1 include; last at 21:00 ET']
+    assert rows[0]['parts'][1]['link'] == (
+        '?activity=Recommendation&campaign=26.12&group=EDT&recommendation=retire')
+    assert rows[1]['parts'][1]['link'] == '?activity=Priority'
+    assert rows[2]['parts'][0]['choice'] == 'keep'

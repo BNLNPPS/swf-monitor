@@ -255,6 +255,8 @@ the request list. Group or requestor shows an email address through
 the @, for example `ana@`. Arrivals report files registered
 by location. The time is the sweep's log time. A file count alone cannot
 establish sample completion. The timestamp on every row opens its source.
+The production dashboard's physics-live panel counts the last week's lines
+by day and group ([PROD_DASHBOARD.md](PROD_DASHBOARD.md)).
 
 **Mattermost.** The `#epicprod-live` channel is fed by the publisher
 (`manage.py publish_epicprod_live`, systemd unit `swf-epicprod-live`) — a
