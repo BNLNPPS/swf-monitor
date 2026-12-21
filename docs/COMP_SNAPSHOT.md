@@ -440,7 +440,7 @@ OSG. Queue identifiers and links retain their canonical names.
   those). `n` is the
   line's standing number (Torre Wenaus, 2026-10-28: "prod now numbering
   should be immutable"): `key` names what the line is about (a queue's
-  feed, a paused task, an alarm's title...), a line keeps its number while
+  feed, a site that is down, an alarm's title...), a line keeps its number while
   it stands, a new line takes the next number of a counter that only rises
   (PersistentState `next_prod_now_line`), so no number is ever given to a
   second line and numbers rise with time, and a cleared
@@ -460,10 +460,9 @@ OSG. Queue identifiers and links retain their canonical names.
     saying so;
   - its front feed **exempt** (its own feeder supplies it), grey, with
     the recorded reason;
-  - a production task **paused** at one of its queues, red, with who
-    paused it, when and why (`paused`, below);
-  - an operator **core limit**, red, with the control's reason, who and
-    when (`pilot.queue.<queue>.worker_limit`);
+  - an operator **core limit**, with the control's reason, who and when
+    (`pilot.queue.<queue>.worker_limit`): grey, a setting, or red when no
+    reason is recorded;
   - a whole-node queue holding more **nodes** than its ceiling, red: its
     workers running and waiting in PanDA's worker table (the queue's
     `workers_now`) against SysConfig `comp.node_ceilings` (Perlmutter's
@@ -474,14 +473,28 @@ OSG. Queue identifiers and links retain their canonical names.
     2026-10-28), with the pool and the negotiation cycle's time
     (`site.fair_share.notice`).
 
+  Paused tasks are not lines (Torre Wenaus, 2026-12-21: "for paused tasks,
+  do not show them in prod now. on the queue cards"). `site.paused` carries
+  them for the site's card: `{count, link, detail}`, the link listing the
+  queue's paused tasks and the detail giving when each was paused, by whom
+  and why; `null` when there are none.
+
   A recorded reason is shown as written, so whoever records one writes a
   short clause (NOTICE_ROUTING.md, Findings and resolutions; Torre Wenaus,
   2026-10-30).
 
+  A fact is one line, however many checks report it (Torre Wenaus,
+  2026-12-21: "how can there be so many when production is basically
+  inert"). A queue that the `queue_stalled` alarm finds taking no work is
+  one red line, `GREX down: <cause>`, linking to that alarm. Its canary,
+  front and health lines are left out, and so is the alarm of the expired
+  compute element certificate when the newest pilot failure names that
+  host; the certificate is then the cause the line gives.
+
   Then why the front feeds nothing (the global front is off, each live
   queue's front decision in the words of CONTINUOUS_PRODUCTION.md's
-  states and reasons, a feed switch apart), every amber or red health
-  part with its note,
+  states and reasons, a feed switch and an empty ready buffer apart),
+  every amber or red health part with its note,
   every active alarm event (red) and approaching deadline ping (amber),
   storage parts not green, a line a person put up (grey, informational,
   standing for the hours it was given: a `prod_now_notice` record written
@@ -494,8 +507,8 @@ OSG. Queue identifiers and links retain their canonical names.
   what the line is about.
   Routine off and commissioning states remain on the site boards. A global
   empty-ready-buffer summary and healthy assessment acknowledgements are omitted.
-  A live queue below its target work depth with no eligible ready task is
-  amber: the front would release suitable work if it were available.
+  A live queue with no eligible ready task is no line either: the header's
+  Pressure front gives the number of ready tasks, yellow below five.
   The alarm engine selects approaching pings using each ping's configured
   lead time. Their report text shows the due date without the recorded
   title's stale countdown. Overdue pings escalate to red alarm severity.

@@ -162,9 +162,11 @@ product when the cached average is more than an hour old. The browser
 reuses the result for an hour and refreshes it while attended.
 
 Every exceptional condition of a site is a numbered Production now line
-(Torre Wenaus, 2026-10-28): its feed off or exempt, a paused task, an
+(Torre Wenaus, 2026-10-28): the site down, its feed off or exempt, an
 operator core limit, OSG's fair-share limit, a health part not green,
-each with who, when and why (COMP_SNAPSHOT.md, Report). Production now
+each with who, when and why. One fact is one line: a site that is down has
+a single line with the cause (COMP_SNAPSHOT.md, Report). Paused tasks are
+on the site's panel, under its name, and in Paused tasks. Production now
 shows each line as its number, in the line's colour, followed by its
 text, wrapping to the left edge with no indent (Torre Wenaus, 2026-10-28:
 "we need the space"). A
@@ -320,12 +322,15 @@ A queue without Snapper history opens its queue details. Incomplete
 registrations are amber when nonzero and open the jobs with pending or
 unfinished payload registration in the same completion hour.
 
-Each site panel's name has **TASKS** centred beneath it, in 8-pixel text, a
-step below the pillar scale's: what has been sent to that allocation, the PCS page Prod tasks in
+Each site panel's name has **TASKS** beneath it, left-justified with the
+name, in 8-pixel text, a step below the pillar scale's: what has been sent to that allocation, the PCS page Prod tasks in
 flight for it (`pcs/in-flight/?site=<name>`), the production tasks sent to its
 queues that have not ended, paused ones included. Its hover text lists
 the site's tasks on the task board by JEDI task id, in ascending order
 (`tasks[].sites`, COMP_SNAPSHOT.md, Tasks; Torre Wenaus, 2026-10-30).
+A site with paused tasks reads **TASKS · N PAUSED**; N PAUSED opens the
+task list at the queue's paused tasks, and its hover text gives when each
+was paused, by whom and why (`site.paused`; Torre Wenaus, 2026-12-21).
 
 Drilldown queue filters come from each snapshot site's queues. The site's
 primary queue page is also selected in the feed. The dashboard's panel-name

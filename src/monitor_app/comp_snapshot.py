@@ -1728,8 +1728,23 @@ def _active_alarms():
                                  archived=False, deleted_at__isnull=True)
             .order_by('-timestamp_created')[:500])
     return [{'id': str(e.id), 'title': e.title or (e.data or {}).get('subject') or '',
-             'severity': (e.data or {}).get('severity') or 'alarm'}
+             'severity': (e.data or {}).get('severity') or 'alarm',
+             'dedupe_key': (e.data or {}).get('dedupe_key') or '',
+             'queue': (e.data or {}).get('queue'), 'host': (e.data or {}).get('host'),
+             'content': e.content or ''}
             for e in rows if (e.data or {}).get('clear_time') is None]
+
+
+def _down_queues(alarms):
+    """{queue: (stall alarm, certificate alarm or None)}: the queues the
+    queue_stalled alarm finds taking no work. The certificate alarm is the
+    expired one of the compute element the newest pilot failure names."""
+    expired = [a for a in alarms or [] if a.get('host')
+               and str(a.get('dedupe_key')).startswith('cert:')
+               and a['dedupe_key'].endswith(':expired')]
+    return {a['queue']: (a, next((c for c in expired if c['host'] in a.get('content', '')), None))
+            for a in alarms or []
+            if a.get('queue') and str(a.get('dedupe_key')).startswith('queue_stalled:')}
 
 
 def _assessment_freshness():
@@ -2286,10 +2301,10 @@ def _site_state_items(value, cfg):
     """Every state a site is in, as report lines with who, when and why
     (COMP_SNAPSHOT.md, Report; Torre Wenaus, 2026-10-28: "absolute reported
     accountability in why a site is in the states it is in"), from the
-    current settings: a front feed off or exempt, a core limit, the pool's
-    fair-share limit and each production task paused at its queues."""
+    current settings: a front feed off or exempt, a core limit and the
+    pool's fair-share limit. Paused tasks are on the site's card
+    (``_site_paused``)."""
     items = []
-    paused = (value.get('paused') or {}).get('items') or []
     for site in value.get('sites') or []:
         live = [q for q in site.get('queues', []) if q.get('status') == 'live']
         name = short_name(site.get('name') or site['id'])
@@ -2315,7 +2330,9 @@ def _site_state_items(value, cfg):
             subject = _subject_name(site, {'id': control['queue']}, live)
             cores = (f"{control['core_limit']:,} cores" if control.get('core_limit') is not None
                      else f"{control.get('limit')} allocations")
-            items.append({'level': 'red', 'site': site['id'], 'key': f"limit:{control['queue']}",
+            # A limit with its reason is a setting, not a fault.
+            items.append({'level': 'grey' if control.get('reason') else 'red',
+                          'site': site['id'], 'key': f"limit:{control['queue']}",
                           'link': (site.get('links') or {}).get('panda_queue'),
                           'text': (f'{subject} core limit {cores}'
                                    f"{_account(control.get('at'), control.get('by'))}: "
@@ -2338,23 +2355,31 @@ def _site_state_items(value, cfg):
             items.append({'level': notice.get('level') or 'amber', 'site': site['id'],
                           'key': f"fair_share:{site['id']}", 'link': notice.get('link'),
                           'text': f"{name} {notice['text']}: {notice.get('detail') or ''}".rstrip(': ')})
-        queues = {q['id'] for q in site.get('queues', [])}
-        for task in paused:
-            if task.get('queue') not in queues:
-                continue
-            subject = _subject_name(site, {'id': task['queue']}, live)
-            # The task guard's pause is failing work: red. A person's pause
-            # with its reason is information: grey (Torre Wenaus, 2026-10-28:
-            # "not a red condition! it is info"). One outside our tools has
-            # no reason anyone recorded: red.
-            by = task.get('paused_by')
-            level = 'red' if by in ('front task guard', 'outside our tools') or not task.get('pause_reason') else 'grey'
-            items.append({'level': level, 'site': site['id'], 'link': task.get('link'),
-                          'key': f"paused:{task['id']}",
-                          'text': (f"{subject} task {task['id']} paused"
-                                   f"{_account(task.get('since'), task.get('paused_by'))}: "
-                                   f"{task.get('pause_reason') or 'no reason recorded'}")})
     return items
+
+
+def _site_paused(value):
+    """Each site's paused production tasks as ``site.paused``, {count, link,
+    detail}, for its card, or None (Torre Wenaus, 2026-12-21: "for paused
+    tasks, do not show them in prod now. on the queue cards"). The link
+    lists the queue's paused tasks; the detail gives when, who and why."""
+    paused = (value.get('paused') or {}).get('items') or []
+    for site in value.get('sites') or []:
+        queues = {q['id'] for q in site.get('queues', [])}
+        tasks = [t for t in paused if t.get('queue') in queues]
+        site['paused'] = None
+        if not tasks:
+            continue
+        since = [datetime.fromisoformat(t['since']) for t in tasks if t.get('since')]
+        query = {'status': 'paused', 'processingtype': 'epicproduction',
+                 'days': max(7, (timezone.now() - min(since)).days + 1) if since else 7}
+        held = {t['queue'] for t in tasks}
+        if len(held) == 1:
+            query['queue'] = held.pop()
+        site['paused'] = {
+            'count': len(tasks), 'link': f'{PUBLIC}/panda/tasks/?' + urlencode(query),
+            'detail': '\n'.join(f"{t['id']} paused{_account(t.get('since'), t.get('paused_by'))}: "
+                                f"{t.get('pause_reason') or 'no reason recorded'}" for t in tasks)}
 
 
 NUMBERS_KEY = 'prod_now_numbers'
@@ -2530,17 +2555,32 @@ def _report_items(front, sites, storage, alarms, assessment):
     if not front.get('enabled'):
         items.append({'level': 'red', 'key': 'front:off', 'text': 'Pressure front: off, nothing is fed',
                       'link': front.get('link')})
+    # A queue that takes no work is one line, its cause: the canary failing,
+    # the front holding and the certificate alarm are the same fact.
+    down, folded = _down_queues(alarms), set()
     for s in sites:
         live = [q for q in s['queues'] if q['status'] == 'live']
         if not live:
             continue
         for q in live:
             subject = _subject_name(s, q, live)
+            if q['id'] in down:
+                stall, certificate = down[q['id']]
+                folded.add(stall['id'])
+                cause = stall['title'].split(' stalled: ', 1)[-1]
+                if certificate:
+                    folded.add(certificate['id'])
+                    cause = certificate['title'].split(': ', 1)[-1]
+                items.append({'level': 'red', 'site': s['id'], 'key': f"down:{q['id']}",
+                              'text': f'{subject} down: {cause}',
+                              'link': f"{PUBLIC}/alarms/events/{stall['id']}/"})
+                continue
             f = q.get('front') or {}
             level, words = FRONT_STATES.get(f.get('state'), ('grey', f.get('state') or ''))
             # A feed switch is the site's own state line, with who, when
             # and why, composed when the record is read (_site_state_items).
-            if (f.get('state') and f.get('state') not in ('supplied', 'fed')
+            # An empty ready buffer is no line: the header counts what is ready.
+            if (f.get('state') and f.get('state') not in ('supplied', 'fed', 'no_work')
                     and f.get('reason') not in FEED_SWITCH_REASONS):
                 reason = FRONT_REASONS.get(f.get('reason'), '')
                 # A known gate names itself in place of "a gate is red".
@@ -2560,6 +2600,8 @@ def _report_items(front, sites, storage, alarms, assessment):
                               'link': link})
     seen = set()
     for a in alarms or []:  # newest first
+        if a['id'] in folded:
+            continue
         title = a['title']
         # one line per task: the failure-rate alarms fire per task, and
         # several alarms (and older events) can name the same one
@@ -2966,6 +3008,7 @@ def get_snapshot(refresh=False):
         logger.exception('Site state lines unavailable')
         state_items = [{'level': 'red', 'key': 'error:state',
                         'text': 'Site state lines unavailable: see the monitor log'}]
+    _site_paused(value)
     value['report']['items'] = _numbered(
         [dict(item, text=short_text(item.get('text')))
          for item in value['report'].get('items', []) + state_items], value['sites'])

@@ -272,8 +272,10 @@
     } finally { resourceLoading = false; }
   }
 
-  // TASKS, centred under a site's name: Prod tasks in flight for the
-  // allocation, what has been sent to it and not ended (Torre, 2026-10-27).
+  // TASKS · N PAUSED, left under a site's name. TASKS: Prod tasks in flight
+  // for the allocation, what has been sent to it and not ended (Torre,
+  // 2026-10-27). N PAUSED: the queue's paused tasks, absent when there are
+  // none (Torre, 2026-12-21).
   // On hover, the task board's tasks at the site by task id (Torre,
   // 2026-10-30: "show the list of tasks on the site in task ID terms").
   function siteTasks(panel, site, queues) {
@@ -283,9 +285,11 @@
     if (!title) {
       title = element('span', 'site-title');
       name.replaceWith(title);
-      title.append(name, element('a', 'site-tasks', 'TASKS'));
+      const line = element('span', 'site-tasks');
+      line.append(element('a', 'site-tasks-all', 'TASKS'));
+      title.append(name, line);
     }
-    const link = title.querySelector('.site-tasks');
+    const link = title.querySelector('.site-tasks-all');
     link.href = new URL('pcs/in-flight/?' + new URLSearchParams({site: site.name}),
       'https://epic-devcloud.org/prod/').href;
     link.target = '_blank'; link.rel = 'noopener';
@@ -294,6 +298,9 @@
       .map(task => Number(task.id)).sort((a, b) => a - b);
     link.title = taskIds.length ? 'Tasks at ' + site.name + ': ' + taskIds.join(' ')
       : 'No tasks in flight at ' + site.name;
+    const paused = site.paused;
+    link.parentElement.replaceChildren(link, ...(paused ? [document.createTextNode(' · '),
+      anchor(paused.link, '', number(paused.count) + ' PAUSED', paused.detail)] : []));
   }
 
   // A site's Production now lines by number at its title row's upper
