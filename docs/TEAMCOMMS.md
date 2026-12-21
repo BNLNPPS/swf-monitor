@@ -31,8 +31,9 @@ Entries list at `/entries` and editor at `/entries/<UUID>` beneath that prefix.
 The [Whiteboard](https://epic-devcloud.org/dev/teamcomms/entries?board=tc)
 lists active entries tagged `scroll-board`. A link to
 `/entries/<UUID>?board=tc` opens the rendered item under the reader's
-devcloud login. The board name returns to the list. **Edit** opens the
-revision editor. **Delete** archives the item after confirmation. The
+devcloud login. The board name returns to the list. **New item** and **Edit**
+open the Whiteboard Markdown editor with a split preview. **History** opens
+the Entries revision editor. **Delete** archives the item after confirmation. The
 Entries service limits removal to the original creator or a team admin
 with write access, including removal through a tag change or a restore.
 
