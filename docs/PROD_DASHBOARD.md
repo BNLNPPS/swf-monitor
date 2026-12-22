@@ -31,7 +31,7 @@ Tasks in flight, epicprod-live, Production now and Science data occupy
 the remaining columns. Site panes open by default; Open and Close act
 on every site pane. A closed pane keeps the upper right of its title row as
 it is when open; OSG and JLab also keep their figures, on a line of their
-own below it. Beside them a note reads "Numeric codes reference
+own below it. Beside Open and Close a note reads "Numeric codes reference
 *Production now* items": the numbers at a site pane's upper right are
 its Production now lines. The note is boxed as the numbers are, by a
 1-pixel muted outline that takes no space, so nothing around it moves
