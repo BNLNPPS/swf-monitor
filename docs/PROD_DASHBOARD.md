@@ -29,7 +29,9 @@ running, queued, pilot and hourly outcome figures, cylinders and
 12-hour history.
 Tasks in flight, epicprod-live, Production now and Science data occupy
 the remaining columns. Site panes open by default; Open and Close act
-on every site pane. Beside them a note reads "Numeric codes reference
+on every site pane. A closed pane keeps the upper right of its title row as
+it is when open; OSG and JLab also keep their figures, on a line of their
+own below it. Beside them a note reads "Numeric codes reference
 *Production now* items": the numbers at a site pane's upper right are
 its Production now lines. The note is boxed as the numbers are, by a
 1-pixel muted outline that takes no space, so nothing around it moves
@@ -257,7 +259,9 @@ renderer and shared trend geometry.
 
 Production compute sits directly below Storage in the right column. Its
 three plots show efficiency, total average cores (labelled cores/day) and
-productive average cores, with OSG, Perlmutter and GREX curves in each. Each plot has an
+productive average cores, with OSG, JLab, Perlmutter ("Perl" in the legend) and
+GREX curves in each, and a Google curve in the efficiency plot
+(COMPUTE_EFFICIENCY.md). Each plot has an
 overall last-24-hour figure and one overall monthly average since May.
 The current month is marked with an asterisk. The efficiency plot labels
 its axis in whole percent and its monthly figures in whole numbers
@@ -304,11 +308,10 @@ fair-share hold is recorded at info level, so it never reaches the panel.
 The panel opens with a standing line, the last 12 hours in counts
 (the snapshot's `live.summary`; Torre Wenaus, 2026-12-22):
 
-    28 new tasks. 5,475/44 finished/failed jobs. 276 approvals. 0 errors.
+    58 new tasks. 20,108/149 finished/failed jobs.
 
-Its hover gives the breakdown by site and approver. New tasks and approvals
-are left out at zero; errors always show, red when there are any. Production
-findings are listed at INFO for the 12 hours.
+Its hover gives the breakdown by site. New tasks are left out at zero.
+Production findings are listed at INFO for the 12 hours.
 The next line reads INFO (j) WARNING (n) ERROR (m), the
 window's live records by level, zero included, grey, yellow and red in
 Production now's body text (10 px, normal weight; Torre Wenaus,
