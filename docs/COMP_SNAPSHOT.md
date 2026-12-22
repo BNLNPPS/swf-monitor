@@ -549,10 +549,10 @@ its time, level, title, detail and page (`logs/<id>/`). A task Move is
 normal operation, recorded at INFO while JEDI carries it out and when it
 completes, and stays on the screen at INFO for three hours (SysConfig
 `comp.live.move_hours`; Torre Wenaus, 2026-10-29); a Move that fails is a
-failure like any other. A task the front released from the ready buffer
-to a queue (its `front_decision` record with outcome `fed`) is shown the
-same way, one line per task (`Move ready buffer to Perlmutter · p4499.e106`),
-with why the queue took it. An item added to What's new is shown at
+failure like any other. The front's releases from the ready buffer (its
+`front_decision` records with outcome `fed`) are routine and are not shown:
+the dashboard header counts the last hour's, and the live stream keeps the
+records (Torre Wenaus, 2026-12-22). An item added to What's new is shown at
 INFO for 12 hours (SysConfig `comp.live.whats_new_hours`; Torre Wenaus,
 2026-10-30; WHATS_NEW.md), titled "What's new: <item title>" with its
 summary as the detail. The records ride
