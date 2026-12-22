@@ -289,6 +289,26 @@
                     t.click();
                 });
         }, true);
+        // A button or link with data-swf-busy="message" shows the message
+        // and a spinner once its click goes ahead (after the OK of a
+        // data-swf-confirm), and takes no second click, until the page it
+        // asked for arrives. Coming back to the page restores it.
+        document.addEventListener('click', function(e) {
+            var t = e.target.closest && e.target.closest('[data-swf-busy]');
+            if (!t || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey) return;
+            var was = t.innerHTML;
+            setTimeout(function() {     // after the form has submitted
+                var spin = document.createElement('span');
+                spin.className = 'spinner-border spinner-border-sm me-1';
+                t.replaceChildren(spin, t.getAttribute('data-swf-busy'));
+                t.style.pointerEvents = 'none';
+                if ('disabled' in t) t.disabled = true;
+            }, 0);
+            window.addEventListener('pageshow', function() {
+                t.innerHTML = was; t.style.pointerEvents = '';
+                if ('disabled' in t) t.disabled = false;
+            }, {once: true});
+        });
         return api;
     })();
     </script>

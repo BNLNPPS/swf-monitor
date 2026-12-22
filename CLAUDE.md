@@ -148,7 +148,9 @@ page template:
 - **Dialogs**: `swfDialog.alert`, `.confirm`, `.prompt` and `.form`
   draw the one in-page dialog and return a Promise (usage at its
   definition in the base template). A button or link that asks first
-  carries `data-swf-confirm="message"`. `scripts/check_page_scripts.py`
+  carries `data-swf-confirm="message"`. One whose page takes seconds to
+  arrive carries `data-swf-busy="message"`: the message and a spinner
+  take its place until then. `scripts/check_page_scripts.py`
   compiles the page scripts.
 - **Editor fit**: `swfFitEditor(el)` (or class `swf-fit-editor` on the
   textarea) grows an in-page document editor to the visible window.
