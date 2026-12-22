@@ -206,6 +206,11 @@ TARGET_CANARY=$(deployed_package_dir canary site-canary)
 # Every rsync of code and templates. The Python scan and the deploy both call
 # this function, so the scan covers exactly the paths the deploy ships.
 sync_code() {
+    # The settings ship with every code sync, and first: code that reads a
+    # setting the release does not have fails in every process that starts.
+    log "Syncing Django settings..."
+    rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/swf_monitor_project/settings.py" "$TARGET_SRC/swf_monitor_project/settings.py"
+
     log "Syncing monitor_app lightweight paths..."
     rsync "${RSYNC_ARGS[@]}" "${MONITOR_EXCLUDES[@]}" "$SRC_DIR/monitor_app/" "$TARGET_SRC/monitor_app/"
 

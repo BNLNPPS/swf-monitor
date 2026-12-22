@@ -262,6 +262,8 @@ Use it for:
 
 - Django UI/view/template/form/helper changes under `src/monitor_app/`,
   `src/templates/`, swf-epicprod's `pcs/`, or URL routing
+- Django settings, `src/swf_monitor_project/settings.py`: synced on every run,
+  before the code that reads them
 - MCP tool changes under `src/monitor_app/mcp/` and helper modules used by MCP
 - swf-epicprod's `swf_epicprod/` package: `mcp_tools/` with `--mcp`;
   `analytics/` and `assessment/` under either flag (they serve the web views
