@@ -781,10 +781,10 @@ class _Build:
     def live_summary(self, site_name):
         """The epicprod-live panel's standing line (COMP_SNAPSHOT.md, Live;
         Torre Wenaus, 2026-12-22: "new tasks. x/y finished/failed jobs. n
-        approvals. 0 errors"): the live window's production tasks created,
-        jobs ended, campaign plan entries approved and live errors, with
-        the breakdown by site and approver as ``detail``."""
-        from monitor_app.epicprod_logging import EPICPROD_APP_NAME, live_stream_q
+        approvals"): the live window's production tasks created, jobs ended
+        and campaign plan entries approved, with the breakdown by site and
+        approver as ``detail``. Errors are in the panel's level counts."""
+        from monitor_app.epicprod_logging import EPICPROD_APP_NAME
         from monitor_app.live_curated import _people, _who
         from monitor_app.models import AppLog
         since = self.now - timedelta(hours=LIVE_WINDOW_H)
@@ -811,8 +811,6 @@ class _Build:
         for r in plan:
             who = _who(r['extra_data'].get('username'), people)
             approvals[who] = approvals.get(who, 0) + int(r['extra_data'].get('entries_set') or 0)
-        errors = AppLog.objects.filter(live_stream_q(), timestamp__gte=since,
-                                       levelname__in=('ERROR', 'CRITICAL')).count()
 
         def listed(label, pairs):
             pairs = [(k, n) for k, n in pairs if n]
@@ -820,7 +818,7 @@ class _Build:
 
         return {'tasks': sum(n for _, n in tasks),
                 'finished': sum(n for _, n in finished), 'failed': sum(n for _, n in failed),
-                'approvals': sum(approvals.values()), 'errors': errors,
+                'approvals': sum(approvals.values()),
                 'detail': '\n'.join(listed('New tasks', tasks) + listed('Finished', finished)
                                     + listed('Failed', failed)
                                     + listed('Approvals', approvals.items()))}

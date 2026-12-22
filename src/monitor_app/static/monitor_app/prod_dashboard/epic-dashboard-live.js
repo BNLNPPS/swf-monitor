@@ -687,8 +687,7 @@
         number(s.finished) + '/' + number(s.failed) + ' finished/failed jobs',
         s.approvals ? some(s.approvals, 'approval') : ''].filter(Boolean);
       summary.title = s.detail || '';
-      summary.append(said.join('. ') + '. ',
-        element('span', s.errors ? 'red' : '', some(s.errors, 'error') + '.'));
+      summary.append(said.join('. ') + '.');
     }
     document.querySelector('#events .board').replaceChildren(
       ...(summary ? [summary] : []),
