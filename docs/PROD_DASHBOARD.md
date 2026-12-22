@@ -169,7 +169,7 @@ reuses the result for an hour and refreshes it while attended.
 
 Every exceptional condition of a site is a numbered Production now line
 (Torre Wenaus, 2026-10-28): the site down, its feed off or exempt, an
-operator core limit, OSG's fair-share limit, a health part not green,
+operator core limit, a health part not green,
 each with who, when and why. One fact is one line: a site that is down has
 a single line with the cause (COMP_SNAPSHOT.md, Report). Paused tasks are
 on the site's panel, under its name, and in Paused tasks. Production now
@@ -180,26 +180,24 @@ line's number does not change while it stands (COMP_SNAPSHOT.md, Report). The
 site panel's title row cites its lines' numbers at the upper right, each
 in its colour, with the line's text on hover and its link: a grid of small
 numbers that wraps into columns and shrinks its type until every number
-fits, followed by the weekly average cores in grey. The core limit, the
-fair-share notice and the feed switch no longer write words there. A 1px
+fits, followed by the weekly average cores in grey. The core limit and
+the feed switch no longer write words there. A 1px
 grey outline draws each Production now number in its own box and a
 site's cited numbers in one box together, so a site's codes read as
 references to the list; an outline takes no space, so the text does not
 move.
 
-While a pool's negotiator holds our OSG submitter at its fair-share
-limit, OSG has a grey, informational line naming the pool and the time of
-the negotiation cycle: it is OSG's normal mode of operation, so it never
-turns OSG's bullet amber (Torre Wenaus, 2026-10-28).
-The notice means our submitter reached its fair-share limit during the
+A pool's negotiator holding our OSG submitter at its fair-share limit is
+OSG's normal mode of operation: it has no Production now line (Torre
+Wenaus, 2026-12-22) and never turns OSG's bullet amber.
+The snapshot's notice means our submitter reached its fair-share limit during the
 last reported negotiation cycle. Existing pilots keep their slots;
 later cycles may grant more. The reading is the OSG submit host reporter's
 negotiator query ([OSG_SUBMIT_REPORTER.md](OSG_SUBMIT_REPORTER.md)),
 carried as `fair_share` on the snapshot's OSG site.
 
 The feed owns the fair-share notice in `site.fair_share.notice`: its
-text, severity, hover detail and live queue link. The dashboard and room
-display those fields without local wording. A cleared or unavailable
+text, severity, hover detail and live queue link. A cleared or unavailable
 fair-share state has no notice. The adapter is applied when the cached
 record is read, so wording changes do not wait for a census rebuild.
 

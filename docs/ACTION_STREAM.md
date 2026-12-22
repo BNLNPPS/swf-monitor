@@ -234,7 +234,7 @@ Left out, and counted on the page: machinery (the maintenance passes,
 routine imports and sweeps, pilot cycles, segfault bookkeeping, the EVGEN
 intake's own steps), the steps behind an event another line reports (the
 idle move behind a Move, the guard's pause request behind a Pause), and
-OSG's fair-share hold, which Production now carries. The page links to the
+OSG's routine fair-share hold. The page links to the
 live stream view, which keeps every record.
 
 **Physics view.** Logs > physics-live (`/logs/physics-live/`) reads the

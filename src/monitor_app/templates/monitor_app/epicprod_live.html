@@ -27,8 +27,7 @@
     <p class="desc">The live stream's {{ live.records }} records since
        {{ live.since|date:"m-d H:i" }} ET, curated into six groups, newest first in each.
        {{ live.left_out }} are left out: routine passes, pilot cycles, bookkeeping, the
-       steps behind a move or a pause, and OSG's fair-share hold, which Production now
-       carries. Every live record is in the
+       steps behind a move or a pause, and OSG's routine fair-share hold. Every live record is in the
        <a href="{% url 'monitor_app:log_list' %}?app_name=epicprod&amp;live=1">live stream view</a>.</p>
     {% for group in live.groups %}
     <h3 id="{{ group.key }}">{{ group.title }} <span class="count">{{ group.lines|length }}</span></h3>

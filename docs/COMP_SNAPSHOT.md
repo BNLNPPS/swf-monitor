@@ -477,11 +477,10 @@ OSG. Queue identifiers and links retain their canonical names.
     workers running and waiting in PanDA's worker table (the queue's
     `workers_now`) against SysConfig `comp.node_ceilings` (Perlmutter's
     Event Service queue at five; Torre Wenaus, 2026-10-28: "5 IS OUR MAX"),
-    whose enforcement is the Harvester worker limit;
-  - the pool's **fair-share** limit, grey, informational: OSG's normal
-    mode of operation, which never colours the site (Torre Wenaus,
-    2026-10-28), with the pool and the negotiation cycle's time
-    (`site.fair_share.notice`).
+    whose enforcement is the Harvester worker limit.
+
+  OSG's fair-share limit is routine and has no line (Torre Wenaus,
+  2026-12-22).
 
   Paused tasks are not lines (Torre Wenaus, 2026-12-21: "for paused tasks,
   do not show them in prod now. on the queue cards"). `site.paused` carries

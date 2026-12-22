@@ -2339,13 +2339,12 @@ def _site_state_items(value, cfg):
     """Every state a site is in, as report lines with who, when and why
     (COMP_SNAPSHOT.md, Report; Torre Wenaus, 2026-10-28: "absolute reported
     accountability in why a site is in the states it is in"), from the
-    current settings: a front feed off or exempt, a core limit and the
-    pool's fair-share limit. Paused tasks are on the site's card
-    (``_site_paused``)."""
+    current settings: a front feed off or exempt and a core limit. Paused
+    tasks are on the site's card (``_site_paused``). OSG's fair-share limit
+    is routine and has no line (Torre Wenaus, 2026-12-22)."""
     items = []
     for site in value.get('sites') or []:
         live = [q for q in site.get('queues', []) if q.get('status') == 'live']
-        name = short_name(site.get('name') or site['id'])
         for q in live:
             if q.get('front') is None:
                 continue        # not a queue the front regulates
@@ -2388,11 +2387,6 @@ def _site_state_items(value, cfg):
                               'text': (f"{_subject_name(site, q, live)} nodes {nodes} over the "
                                        f"ceiling of {ceilings[q['id']]} ({w.get('running') or 0} "
                                        f"running, {w.get('submitted') or 0} waiting)")})
-        notice = (site.get('fair_share') or {}).get('notice')
-        if notice:
-            items.append({'level': notice.get('level') or 'amber', 'site': site['id'],
-                          'key': f"fair_share:{site['id']}", 'link': notice.get('link'),
-                          'text': f"{name} {notice['text']}: {notice.get('detail') or ''}".rstrip(': ')})
     return items
 
 

@@ -47,8 +47,8 @@ MACHINERY = MAINTENANCE | ROUTINE_SUCCESSES | frozenset({
 # task guard's pause request and the CILogon watch's release are the Move,
 # Pause and Resume lines' why.
 STEPS = frozenset({'idle_move', 'task_failure_guard', 'cilogon_release', 'live_cleared'})
-# Informational states Production now already carries: OSG's fair-share
-# hold is its normal mode of operation (Torre Wenaus, 2026-10-28).
+# Routine states: OSG's fair-share hold is its normal mode of operation
+# (Torre Wenaus, 2026-10-28).
 INFORMATIONAL = frozenset({'osg_throttle'})
 TASK_ACTIONS = frozenset({'panda_task_operation', 'evgen_task_submit'})
 # The feeders, the outcome that releases work, and the feeder's name.
