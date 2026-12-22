@@ -1,0 +1,4 @@
+# The message broker follows the host certificate: daily, in working hours
+# ET, and a no-op unless the host certificate is newer than the broker's
+# (scripts/refresh-broker-certificate.py).
+20 10 * * * root /opt/swf-monitor/current/.venv/bin/python /opt/swf-monitor/current/scripts/refresh-broker-certificate.py >> /opt/swf-monitor/shared/logs/broker-certificate.log 2>&1

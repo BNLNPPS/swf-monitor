@@ -593,10 +593,13 @@ TLS for the host is set in `/etc/httpd/conf.d/10-pandaserver02.conf`, which
 the swf-monitor repository does not manage. The host certificate is an
 InCommon ACME certificate issued by certbot
 (`/etc/letsencrypt/live/pandaserver02.sdcc.bnl.gov/`, server
-`acme-us.certinext.io`); `/etc/grid-security/hostcert.pem` and `hostkey.pem`
-link to it, and `SSLCertificateChainFile` names certbot's `chain.pem` in the
-same directory, so a renewed certificate and its intermediate change
-together. The chain was once pinned to a fixed InCommon CA 3 file: when the
+`acme-us.certinext.io`). Apache reads it through
+`/etc/grid-security/hostcert.pem` and `hostkey.pem`, which SCDF's Puppet
+links to a fixed version in certbot's archive, `cert1.pem` and
+`privkey1.pem` (valid to 2027-04-18). `SSLCertificateChainFile` names
+certbot's `chain.pem`. A renewed certificate is a new version in the
+archive, so it is served only once those two links point at it, and Puppet
+sets them back to the version it names. The chain was once pinned to a fixed InCommon CA 3 file: when the
 certificate was replaced by one issued from CA 4 (2026-10-01) and Apache
 next reloaded, every client that verifies the chain, the MCP endpoint's
 among them, failed with "unable to verify the first certificate" until the
@@ -606,9 +609,8 @@ certbot is run by SDCC's Puppet: a root cron entry (`5 3,15 * * *`) runs
 `/opt/puppetlabs/puppet/cache/letsencrypt/renew-pandaserver02.sdcc.bnl.gov.sh`,
 a `certbot certonly --keep-until-expiring`. Its deploy hook,
 `/etc/letsencrypt/renewal-hooks/deploy/reload-apache.sh`, runs
-`apachectl configtest && apachectl graceful`, so a certificate renewed
-through certbot reaches Apache at once; one installed by hand still needs a
-reload.
+`apachectl configtest && apachectl graceful`; a certificate installed by
+hand needs the same reload.
 
 Renewal is held. On 2026-11-15 the ACME service's renewal-info window had
 certbot replace the InCommon certificate with one from SSL.com, which the
@@ -618,14 +620,53 @@ put back on its InCommon version and held there with
 distcomp-services `panda-server/certbot-hold.py`:
 `autorenew = False` in its renewal configuration, the SSL.com files moved
 to `/etc/letsencrypt-held/`, and the live links on version 2 (valid to
-2027-05-06). Nothing renews the certificate while the hold stands, so a
-grid-trusted replacement must be installed before then. The rollback and
+2027-05-06). Nothing renews the certificate while the hold stands. The
+served certificate is version 1, so a grid-trusted replacement, or version
+2, must be linked before 2027-04-18. The rollback and
 the full record are in distcomp-services `panda-server/CHANGES.md`,
 2026-11-15. The `tls_served_chain` alarm verifies the chain served at this host
 and the other endpoints the agents use every five minutes, as the agents
 verify it, and fires when it does not verify. By hand:
 `openssl s_client -connect pandaserver02.sdcc.bnl.gov:443` (verify return
 code 0).
+
+#### The message broker's certificate
+
+ActiveMQ Artemis serves TLS on port 61612 from a keystore of its own,
+`/var/lib/swfbroker/etc/broker.ks`, which it reads when it starts. A
+certificate that reaches Apache therefore does not reach the broker by
+itself: on 2026-12-21 the broker's copy expired and new connections were
+refused for ten minutes.
+
+`scripts/refresh-broker-certificate.py` copies the host certificate, its key
+and its chain into the keystore. It runs daily at 10:20 ET from
+`/etc/cron.d/swf-broker-certificate` and does nothing unless the host
+certificate is newer than the broker's. Before it changes anything it checks
+that the certificate matches its key, names the host, is in date and
+verifies against `full-chain.pem`. It then keeps the old keystore beside the
+new one, restarts the broker and reads the certificate the broker serves. If
+the new one is not served within a minute, it puts the old keystore back and
+does not try that certificate again until run with `--retry`.
+
+After a host certificate is replaced, run it by hand rather than wait for
+the daily run. The restart drops the agents' connections, and they
+reconnect.
+
+```bash
+S=/opt/swf-monitor/current
+sudo $S/.venv/bin/python $S/scripts/refresh-broker-certificate.py --check   # report only
+sudo $S/.venv/bin/python $S/scripts/refresh-broker-certificate.py
+```
+
+Its log is `/opt/swf-monitor/shared/logs/broker-certificate.log`. The
+`tls_cert_expiry` alarm reads the broker's certificate as well
+([alarms.md](alarms.md), Certificate expiry). The schedule is installed once:
+
+```bash
+sudo install -o root -g root -m 644 scripts/broker-certificate.cron /etc/cron.d/swf-broker-certificate
+```
+
+#### The PanDA server's certificate
 
 The PanDA server on pandaserver01 (port 25443) carries the same kind of
 certificate and failed the same way. Its httpd runs as `atlpan`, which cannot

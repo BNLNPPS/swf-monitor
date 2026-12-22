@@ -147,8 +147,12 @@ intermediate. An expiry reached while the warning stands is a new event: the
 two sets, each a parameter of the alarm entry,
 `alarm_tls_cert_expiry`:
 
-- `hosts`: the PanDA, OSG and monitor service hosts and the storage doors,
-  read by the detector itself on every run;
+- `hosts`: the PanDA, OSG and monitor service hosts, the message broker
+  (`pandaserver02.sdcc.bnl.gov:61612`) and the storage doors, read by the
+  detector itself on every run. The broker's certificate is a copy that a
+  daily job keeps current; when it is reported, see
+  [PRODUCTION_DEPLOYMENT.md](PRODUCTION_DEPLOYMENT.md), The message broker's
+  certificate;
 - `compute_elements`: the compute elements of the sites pilots are submitted
   to, JLab (`osg-ce-2.jlab.org:9619`) and GREX
   (`grex-osg-ce-01.hpc.umanitoba.ca:9619`). The harvester reporter on

@@ -8,7 +8,10 @@ in any browser without the grid CA bundle. The doors are listed by node,
 not by their round-robin name ``dcintdoor``, so that one node's expired
 certificate is not hidden behind the other's; on 2026-11-16
 dcint-door001 was found serving a certificate expired since 10/14,
-refusing every pilot stage-out that reached it. This alarm reads the certificate each
+refusing every pilot stage-out that reached it. The message broker on
+pandaserver02 (port 61612) keeps a copy of the host certificate of its own;
+that copy expired on 2026-12-21 while the web server beside it served a
+renewed one. This alarm reads the certificate each
 listed host serves and raises a ping when it is inside the warning
 window, expired, unreadable, or served without its chain. The event
 clears on the tick after the certificate is renewed.
@@ -34,6 +37,7 @@ PARAMS = {
     # host or host:port, comma separated; port defaults to 443.
     "hosts": ("osgsub01.sdcc.bnl.gov, pandaharvester01.sdcc.bnl.gov, "
               "pandamon01.sdcc.bnl.gov, pandaserver02.sdcc.bnl.gov, "
+              "pandaserver02.sdcc.bnl.gov:61612, "
               "pandaserver01.sdcc.bnl.gov:25443, "
               "dcint-door001.sdcc.bnl.gov, dcint-door002.sdcc.bnl.gov"),
     # Hosts judged on expiry alone: grid storage doors, whose clients
