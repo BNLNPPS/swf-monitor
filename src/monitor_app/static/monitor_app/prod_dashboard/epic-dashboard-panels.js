@@ -47,7 +47,7 @@ flightColumn.appendChild(completedStrip);
 const physicsStrip=document.createElement('section');
 physicsStrip.id='physics-live';physicsStrip.className='panel';
 physicsStrip.innerHTML='<div class="panelhead"><strong class="physics-title">physics-live</strong><span class="right small">last 7 days</span></div><div class="physics-list"></div>';
-flightColumn.appendChild(physicsStrip);
+flightColumn.prepend(physicsStrip);
 const arrivalsStrip=document.createElement('section');
 arrivalsStrip.id='pc-arrivals';arrivalsStrip.className='panel';
 arrivalsStrip.innerHTML='<div class="panelhead"><strong>Data arrivals · 24h</strong><span class="right small arrivals-count">—</span></div><div class="arrivals-list"></div>';

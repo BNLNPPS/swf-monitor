@@ -402,7 +402,8 @@ the title-row count opens the day's production task list. Hover text
 carries the task's completion status, queue, end time and file outcomes.
 Done tasks are green; finished tasks with lost input files are amber.
 
-The physics-live panel, below Completed tasks and above Data arrivals,
+The physics-live panel heads its column, above Tasks in flight, whose
+length varies (Torre Wenaus, 2026-12-22). It
 shows the last seven days of physics activity from the snapshot's `physics`
 record (Torre Wenaus, 2026-12-21): the newest eight rows, one for each day
 and working group or kind of activity, with its counts. All counts share one
@@ -414,7 +415,7 @@ Tasks in flight.
 
 Data arrivals, the science reaching JLab over the last 24 hours (the
 Completed tasks window), appear
-below physics-live,
+below Completed tasks,
 one row per physics configuration, newest arrival first, from the
 snapshot's `arrivals` record (Torre Wenaus, 2026-10-24). A row reads the
 physics in short (`label`), the RECO files registered in the window and
