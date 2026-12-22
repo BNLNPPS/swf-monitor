@@ -29,6 +29,8 @@ SHORT_NAMES = {
     'OU-Sooner': 'OU',
     'FIU-IRCC': 'FIU',
     'ND_CAMLGPU': 'ND-CAML',
+    'Pervasive Technology Institute': 'PTU',
+    'Purdue Geddes': 'Geddes',
     # the OSG pools our submit host negotiates in, by central manager
     'cm-1.ospool.osg-htc.org': 'OSPool',
     'cm-2.ospool.osg-htc.org': 'OSPool',
