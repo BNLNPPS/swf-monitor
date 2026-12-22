@@ -239,7 +239,19 @@ swf-epicprod `docs/AUTODEPLOY.md`.
 
 For rapid development on UI and MCP changes, use `deploy-lightweight-ui-mcp.sh`
 instead of the full release deploy. This script updates the active release in
-place and recycles only the process that needs the new code.
+place and restarts the processes that need the new code.
+
+The web app (mod_wsgi) and the MCP service (uvicorn) are separate processes
+that import the same Python packages, and both write shared cached records such
+as the dashboard snapshot. The script first compares the Python files it would
+ship with the deployed copies, by content. When any differ, `--ui` and `--mcp`
+both apply, whichever was given, and both processes restart on the new code.
+Template and static changes restart only what the switch names. The comparison
+covers the paths of the given switches: a change under `monitor_app/mcp/` or
+`swf_epicprod/mcp_tools/` alone needs `--mcp`.
+
+A run interrupted after the sync leaves no difference for the next run to find;
+repeat it with both `--ui` and `--mcp`.
 
 This follows the normal dev-area sync workflow: the source is the current
 `github/swf-monitor` checkout, and the target is the active
@@ -270,10 +282,10 @@ Do not use it for:
 Typical commands from the repo checkout on `pandaserver02`:
 
 ```bash
-# UI/templates/views only: sync code and touch wsgi.py
+# UI/templates/views: sync code and touch wsgi.py; a Python change adds --mcp
 sudo ./deploy-lightweight-ui-mcp.sh --ui
 
-# MCP tools only: sync code and restart only the MCP ASGI worker
+# MCP tools: sync code and restart the MCP ASGI worker; a Python change adds --ui
 sudo ./deploy-lightweight-ui-mcp.sh --mcp
 
 # UI plus MCP changes
@@ -292,8 +304,8 @@ Expected interruption:
   `/opt/swf-monitor/current/src/swf_monitor_project/wsgi.py`, causing mod_wsgi
   to reload the Django app on the next request without reloading Apache config.
 - `--mcp`: subsecond to a few seconds for MCP calls while
-  `swf-monitor-mcp-asgi.service` restarts. Normal web UI is not restarted for
-  MCP-only deploys.
+  `swf-monitor-mcp-asgi.service` restarts.
+- a Python change under either switch: both of the above.
 - no ops-agent or bot interruption.
 
 This is an active-release patch path, not a durable release record. Follow up

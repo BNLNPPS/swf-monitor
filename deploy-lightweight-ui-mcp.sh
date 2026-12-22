@@ -5,8 +5,13 @@
 # This updates the active release in place. It is intentionally not a full
 # production release deploy: no venv copy, dependency install, migrations,
 # Apache config sync, current-symlink flip, ops-agent restart, or bot restart.
+#
+# The web app and the MCP service are separate processes that import the same
+# Python packages. A deploy that changes any Python therefore updates and
+# restarts both, whichever switch was given.
 
 set -euo pipefail
+shopt -s inherit_errexit
 
 DEPLOY_ROOT="${SWF_DEPLOY_ROOT:-/opt/swf-monitor}"
 CURRENT_DIR="$DEPLOY_ROOT/current"
@@ -35,6 +40,10 @@ Options:
   --static   Also collect and publish static assets
   --dry-run  Show rsync changes and planned process actions without applying
   --help     Show this help
+
+When the selected paths contain a Python change, --ui and --mcp both apply,
+whichever was given: the web app and the MCP service import the same code.
+Template and static changes restart only what the switch names.
 
 Examples:
   sudo ./deploy-lightweight-ui-mcp.sh --ui
@@ -119,132 +128,144 @@ if [[ "$DRY_RUN" == true ]]; then
     RSYNC_ARGS+=(--dry-run --itemize-changes)
 fi
 
-# panda/ ships with the UI sync because its query layer serves the
-# monitor pages; the bot module stays out — a running bot only picks
-# up code at restart, which is full-deploy territory.
-MONITOR_EXCLUDES=(
-    --exclude 'migrations/'
-    --exclude 'management/'
-    --exclude 'panda/bot.py'
-    --exclude 'testbed_bot/'
-    --exclude 'tests/'
-)
-PCS_EXCLUDES=(
-    --exclude 'migrations/'
-    --exclude 'management/'
-    --exclude 'tests/'
-)
-AI_EXCLUDES=(
-    --exclude 'migrations/'
-    --exclude 'tests/'
-)
+# The paths each switch leaves out. Called again when a Python change widens
+# the switches.
+set_excludes() {
+    # panda/ ships with the UI sync because its query layer serves the
+    # monitor pages; the bot module stays out — a running bot only picks
+    # up code at restart, which is full-deploy territory.
+    MONITOR_EXCLUDES=(
+        --exclude 'migrations/'
+        --exclude 'management/'
+        --exclude 'panda/bot.py'
+        --exclude 'testbed_bot/'
+        --exclude 'tests/'
+    )
+    PCS_EXCLUDES=(
+        --exclude 'migrations/'
+        --exclude 'management/'
+        --exclude 'tests/'
+    )
+    AI_EXCLUDES=(
+        --exclude 'migrations/'
+        --exclude 'tests/'
+    )
 
-if [[ "$DO_MCP" != true ]]; then
-    MONITOR_EXCLUDES+=(--exclude 'mcp/')
-fi
+    EPICPROD_EXCLUDES=(--exclude 'tests/')
 
-if [[ "$DO_UI" != true ]]; then
-    MONITOR_EXCLUDES+=(--exclude 'templates/')
-    PCS_EXCLUDES+=(--exclude 'templates/')
-    AI_EXCLUDES+=(--exclude 'templates/')
-fi
+    if [[ "$DO_MCP" != true ]]; then
+        MONITOR_EXCLUDES+=(--exclude 'mcp/')
+        EPICPROD_EXCLUDES+=(--exclude 'mcp_tools/')
+    fi
 
-if [[ "$DO_STATIC" != true ]]; then
-    MONITOR_EXCLUDES+=(--exclude 'static/')
-    PCS_EXCLUDES+=(--exclude 'static/')
-fi
+    if [[ "$DO_UI" != true ]]; then
+        MONITOR_EXCLUDES+=(--exclude 'templates/')
+        PCS_EXCLUDES+=(--exclude 'templates/')
+        AI_EXCLUDES+=(--exclude 'templates/')
+    fi
+
+    if [[ "$DO_STATIC" != true ]]; then
+        MONITOR_EXCLUDES+=(--exclude 'static/')
+        PCS_EXCLUDES+=(--exclude 'static/')
+    fi
+}
+set_excludes
 
 log "Lightweight deploy source: $REPO_ROOT"
 log "Active target: $CURRENT_DIR"
 
-log "Syncing monitor_app lightweight paths..."
-rsync "${RSYNC_ARGS[@]}" "${MONITOR_EXCLUDES[@]}" "$SRC_DIR/monitor_app/" "$TARGET_SRC/monitor_app/"
-
-# pcs ships from swf-epicprod as an installed package; lightweight-sync the
-# swf-epicprod dev tree onto the deployed venv's installed copy (migrations
-# and management commands still ride the full deploy only).
-EPICPROD_ROOT="/data/wenauseic/github/swf-epicprod"
-# Resolve from $CURRENT_DIR: python -c puts cwd first on sys.path, so running
-# this script from a tree containing pcs/ would shadow the venv copy.
-TARGET_PCS=$(cd "$CURRENT_DIR" && "$CURRENT_DIR/.venv/bin/python" -c "import pcs, os; print(os.path.dirname(pcs.__file__))")
-case "$TARGET_PCS" in
-    "$CURRENT_DIR"/.venv/*) ;;
-    *)
-        echo "ERROR: deployed pcs resolves outside the deployed venv: $TARGET_PCS" >&2
-        echo "Run the full deploy to freeze swf-epicprod, then retry." >&2
-        exit 1
-        ;;
-esac
-log "Syncing pcs lightweight paths (swf-epicprod -> deployed venv)..."
-rsync "${RSYNC_ARGS[@]}" "${PCS_EXCLUDES[@]}" "$EPICPROD_ROOT/pcs/" "$TARGET_PCS/"
-
-# The swf_epicprod package (MCP tools, analytics, assessment) ships from
-# swf-epicprod the same way. mcp_tools/ rides --mcp (the ASGI worker is
-# restarted); analytics and assessment serve the web views and the MCP
-# campaign-status tool, so they sync under either flag. The ops agent
-# imports the package too but only picks up code at restart, which is
-# full-deploy territory.
-EPICPROD_EXCLUDES=(--exclude 'tests/')
-if [[ "$DO_MCP" != true ]]; then
-    EPICPROD_EXCLUDES+=(--exclude 'mcp_tools/')
-fi
-TARGET_EPICPROD=$(cd "$CURRENT_DIR" && "$CURRENT_DIR/.venv/bin/python" -c "import swf_epicprod, os; print(os.path.dirname(swf_epicprod.__file__))")
-case "$TARGET_EPICPROD" in
-    "$CURRENT_DIR"/.venv/*) ;;
-    *)
-        echo "ERROR: deployed swf_epicprod resolves outside the deployed venv: $TARGET_EPICPROD" >&2
-        echo "Run the full deploy to freeze swf-epicprod, then retry." >&2
-        exit 1
-        ;;
-esac
-log "Syncing swf_epicprod lightweight paths (swf-epicprod -> deployed venv)..."
-rsync "${RSYNC_ARGS[@]}" "${EPICPROD_EXCLUDES[@]}" "$EPICPROD_ROOT/swf_epicprod/" "$TARGET_EPICPROD/"
-
-# snapper_ai ships from snapper-ai as an installed package (views and
-# templates included since 2026-07-25); lightweight-sync the dev tree
-# onto the deployed venv's installed copy. Migrations ride the full
-# deploy only.
-SNAPPER_ROOT="/data/wenauseic/github/snapper-ai"
-TARGET_SNAPPER=$(cd "$CURRENT_DIR" && "$CURRENT_DIR/.venv/bin/python" -c "import snapper_ai, os; print(os.path.dirname(snapper_ai.__file__))")
-case "$TARGET_SNAPPER" in
-    "$CURRENT_DIR"/.venv/*) ;;
-    *)
-        echo "ERROR: deployed snapper_ai resolves outside the deployed venv: $TARGET_SNAPPER" >&2
-        echo "Run the full deploy to freeze snapper-ai, then retry." >&2
-        exit 1
-        ;;
-esac
-log "Syncing snapper_ai lightweight paths (snapper-ai -> deployed venv)..."
-rsync "${RSYNC_ARGS[@]}" --exclude 'migrations/' --exclude 'tests/' "$SNAPPER_ROOT/snapper_ai/" "$TARGET_SNAPPER/"
-
-# The canary web presentation is independent of its scheduler and agent.
-# Sync only its views and templates; every other canary change takes a full deploy.
-if [[ "$DO_UI" == true ]]; then
-    CANARY_ROOT="/data/wenauseic/github/site-canary"
-    TARGET_CANARY=$(cd "$CURRENT_DIR" && "$CURRENT_DIR/.venv/bin/python" -c "import canary, os; print(os.path.dirname(canary.__file__))")
-    case "$TARGET_CANARY" in
-        "$CURRENT_DIR"/.venv/*) ;;
-        *) echo "ERROR: deployed canary resolves outside the deployed venv: $TARGET_CANARY" >&2; exit 1 ;;
+# Installed packages are updated in the deployed venv's own copy. Resolve from
+# $CURRENT_DIR: python -c puts cwd first on sys.path, so running this script
+# from a tree containing pcs/ would shadow the venv copy.
+deployed_package_dir() {
+    local package="$1" repo="$2" dir
+    dir=$(cd "$CURRENT_DIR" && "$CURRENT_DIR/.venv/bin/python" -c "import $package, os; print(os.path.dirname($package.__file__))")
+    case "$dir" in
+        "$CURRENT_DIR"/.venv/*) echo "$dir" ;;
+        *)
+            echo "ERROR: deployed $package resolves outside the deployed venv: $dir" >&2
+            echo "Run the full deploy to freeze $repo, then retry." >&2
+            exit 1
+            ;;
     esac
-    log "Syncing canary web views and templates..."
-    rsync "${RSYNC_ARGS[@]}" "$CANARY_ROOT/canary/store/views.py" "$TARGET_CANARY/store/views.py"
-    rsync "${RSYNC_ARGS[@]}" "$CANARY_ROOT/canary/store/templates/" "$TARGET_CANARY/store/templates/"
+}
+
+EPICPROD_ROOT="/data/wenauseic/github/swf-epicprod"
+SNAPPER_ROOT="/data/wenauseic/github/snapper-ai"
+CANARY_ROOT="/data/wenauseic/github/site-canary"
+TARGET_PCS=$(deployed_package_dir pcs swf-epicprod)
+TARGET_EPICPROD=$(deployed_package_dir swf_epicprod swf-epicprod)
+TARGET_SNAPPER=$(deployed_package_dir snapper_ai snapper-ai)
+TARGET_CANARY=$(deployed_package_dir canary site-canary)
+
+# Every rsync of code and templates. The Python scan and the deploy both call
+# this function, so the scan covers exactly the paths the deploy ships.
+sync_code() {
+    log "Syncing monitor_app lightweight paths..."
+    rsync "${RSYNC_ARGS[@]}" "${MONITOR_EXCLUDES[@]}" "$SRC_DIR/monitor_app/" "$TARGET_SRC/monitor_app/"
+
+    # pcs ships from swf-epicprod as an installed package (migrations and
+    # management commands still ride the full deploy only).
+    log "Syncing pcs lightweight paths (swf-epicprod -> deployed venv)..."
+    rsync "${RSYNC_ARGS[@]}" "${PCS_EXCLUDES[@]}" "$EPICPROD_ROOT/pcs/" "$TARGET_PCS/"
+
+    # The swf_epicprod package (MCP tools, analytics, assessment) ships from
+    # swf-epicprod the same way. mcp_tools/ rides --mcp; analytics and
+    # assessment serve the web views and the MCP campaign-status tool, so they
+    # sync under either flag. The ops agent imports the package too but only
+    # picks up code at restart, which is full-deploy territory.
+    log "Syncing swf_epicprod lightweight paths (swf-epicprod -> deployed venv)..."
+    rsync "${RSYNC_ARGS[@]}" "${EPICPROD_EXCLUDES[@]}" "$EPICPROD_ROOT/swf_epicprod/" "$TARGET_EPICPROD/"
+
+    # snapper_ai ships from snapper-ai as an installed package, views and
+    # templates included. Migrations ride the full deploy only.
+    log "Syncing snapper_ai lightweight paths (snapper-ai -> deployed venv)..."
+    rsync "${RSYNC_ARGS[@]}" --exclude 'migrations/' --exclude 'tests/' "$SNAPPER_ROOT/snapper_ai/" "$TARGET_SNAPPER/"
+
+    # The canary web presentation is independent of its scheduler and agent.
+    # Sync only its views and templates; every other canary change takes a full deploy.
+    if [[ "$DO_UI" == true ]]; then
+        log "Syncing canary web views and templates..."
+        rsync "${RSYNC_ARGS[@]}" "$CANARY_ROOT/canary/store/views.py" "$TARGET_CANARY/store/views.py"
+        rsync "${RSYNC_ARGS[@]}" "$CANARY_ROOT/canary/store/templates/" "$TARGET_CANARY/store/templates/"
+    fi
+
+    log "Syncing ai and help lightweight paths..."
+    rsync "${RSYNC_ARGS[@]}" "${AI_EXCLUDES[@]}" "$SRC_DIR/ai/" "$TARGET_SRC/ai/"
+    rsync "${RSYNC_ARGS[@]}" "${AI_EXCLUDES[@]}" "$SRC_DIR/help/" "$TARGET_SRC/help/"
+
+    if [[ "$DO_UI" == true ]]; then
+        log "Syncing project-level templates and URL routing..."
+        rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/templates/" "$TARGET_SRC/templates/"
+        rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/swf_monitor_project/urls.py" "$TARGET_SRC/swf_monitor_project/urls.py"
+    fi
+
+    if [[ "$DO_MCP" == true ]]; then
+        log "Syncing MCP ASGI entrypoint..."
+        rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/swf_monitor_project/mcp_asgi.py" "$TARGET_SRC/swf_monitor_project/mcp_asgi.py"
+    fi
+}
+
+# Print the Python files the deploy would add, change or delete. Compared by
+# content: the release is a git copy, so its file times differ from the dev
+# tree's for unchanged files.
+python_changes() (
+    RSYNC_ARGS=(-rlc --delete --dry-run '--out-format=%i %n' --exclude '__pycache__/' --exclude '*.pyc')
+    sync_code | sed -nE 's/^(>f[^ ]*|\*deleting) +(.*\.py)$/\2/p'
+)
+
+PYTHON_CHANGES=$(python_changes)
+if [[ -n "$PYTHON_CHANGES" ]]; then
+    log "Python files changed: $(echo "$PYTHON_CHANGES" | paste -sd' ')"
+    if [[ "$DO_UI" != true || "$DO_MCP" != true ]]; then
+        log "Applying both --ui and --mcp, so the web app and the MCP service run the same code"
+        DO_UI=true
+        DO_MCP=true
+        set_excludes
+    fi
 fi
 
-log "Syncing ai and help lightweight paths..."
-rsync "${RSYNC_ARGS[@]}" "${AI_EXCLUDES[@]}" "$SRC_DIR/ai/" "$TARGET_SRC/ai/"
-rsync "${RSYNC_ARGS[@]}" "${AI_EXCLUDES[@]}" "$SRC_DIR/help/" "$TARGET_SRC/help/"
-
-if [[ "$DO_UI" == true ]]; then
-    log "Syncing project-level templates and URL routing..."
-    rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/templates/" "$TARGET_SRC/templates/"
-    rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/swf_monitor_project/urls.py" "$TARGET_SRC/swf_monitor_project/urls.py"
-fi
-
-if [[ "$DO_MCP" == true ]]; then
-    log "Syncing MCP ASGI entrypoint..."
-    rsync "${RSYNC_ARGS[@]}" "$SRC_DIR/swf_monitor_project/mcp_asgi.py" "$TARGET_SRC/swf_monitor_project/mcp_asgi.py"
-fi
+sync_code
 
 if [[ "$DO_STATIC" == true ]]; then
     if [[ "$DRY_RUN" == true ]]; then

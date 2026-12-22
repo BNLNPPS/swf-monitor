@@ -207,6 +207,7 @@ uncommitted work is not shipped.
 
 For UI/template/view-only or MCP-tool-only changes, prefer the fast in-place
 sync: `sudo ./deploy-lightweight-ui-mcp.sh --ui` and/or `--mcp` (add
-`--static` when assets changed). Use the full deploy whenever migrations,
-requirements, Apache config, systemd units, ops-agent code, or bot code are
-involved. Commit first either way.
+`--static` when assets changed). A Python change under either switch updates
+and restarts both the web app and the MCP service. Use the full deploy
+whenever migrations, requirements, Apache config, systemd units, ops-agent
+code, or bot code are involved. Commit first either way.
