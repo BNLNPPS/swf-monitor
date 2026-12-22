@@ -20,8 +20,9 @@ The layout carries production supply, processing and science data across
 the top, with the primary campaign summary and daily assessment. Paused
 tasks appear below Tasks in flight. The campaign summary reads the same
 cached completion product as Nav: first delivery date, delivered events
-and bytes, and the number of physics configurations for the current
-campaign. OSG and JLab head the site panels, side by side, over the
+and bytes, and the number of physics configurations. It shows the newest
+campaign with delivered data, whichever is set current (Torre Wenaus,
+2026-12-22). OSG and JLab head the site panels, side by side, over the
 compact strip of OSG execution sites; Perlmutter and Google, then GREX
 and Canada follow in two columns (Torre Wenaus, 2026-12-21). Each has
 running, queued, pilot and hourly outcome figures, cylinders and

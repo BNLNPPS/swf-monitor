@@ -2713,19 +2713,21 @@ def incomplete_registration_link(observed_at):
 
 
 def _dashboard_campaign():
-    """Current campaign, from the same cached completion product as Nav."""
-    from pcs.models import Campaign
+    """The newest campaign with delivered data, whichever is set current
+    (Torre Wenaus, 2026-12-22), from the same cached completion product as
+    Nav."""
     from monitor_app.cached_product import get_product
     from swf_epicprod.analytics.completion import completion_product_value
 
-    name = Campaign.objects.filter(lifecycle='current').values_list('name', flat=True).first()
-    if not name:
-        return None
     product = get_product('prod_hub_campaign_completion', completion_product_value,
                           ttl_seconds=600)
-    row = next((row for row in product['value'] or [] if row['campaign'] == name), {})
-    totals = row.get('overall') or {}
-    return {'id': name, 'delivered_since': totals.get('delivered_since'),
+    delivering = [row for row in product['value'] or []
+                  if (row.get('overall') or {}).get('delivered_events')]
+    if not delivering:
+        return None
+    row = max(delivering, key=lambda r: r['campaign'])
+    totals = row['overall']
+    return {'id': row['campaign'], 'delivered_since': totals.get('delivered_since'),
             'events': totals.get('delivered_events'), 'bytes': totals.get('bytes'),
             'configurations': totals.get('configurations')}
 
@@ -2789,7 +2791,13 @@ def _report_header(record):
                 if queues and all(q.get(key) is not None for q in queues) else None)
 
     def number(value, divisor=1, suffix=''):
-        return f'{int(value / divisor + 0.5):,}{suffix}' if value is not None else '—'
+        if value is None:
+            return '—'
+        scaled = value / divisor
+        # A scaled value below ten keeps one decimal: 0.6M, not 1M.
+        if divisor != 1 and 0 < scaled < 9.95:
+            return f'{scaled:.1f}{suffix}'
+        return f'{int(scaled + 0.5):,}{suffix}'
 
     def metric(value, label, colour, link, detail):
         return {'value': value, 'label': label, 'colour': colour, 'link': link, 'detail': detail}
@@ -2830,7 +2838,7 @@ def _report_header(record):
                      metric(number(campaign.get('bytes'), 1e12), 'TB', '#7fce95',
                             plan, 'Delivered data in decimal terabytes')],
          'footer': {'text': number(campaign.get('configurations')) + ' physics configs',
-                    'link': plan, 'detail': 'Physics configurations in the current campaign'}},
+                    'link': plan, 'detail': 'Physics configurations in this campaign'}},
     ]
 
 
