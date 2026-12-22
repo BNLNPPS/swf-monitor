@@ -141,6 +141,10 @@ mirror of operational logging. The Mattermost delivery applies
 `monitor_app/live_notices.py` after recording and before subscription matching.
 Other subscribers and the complete action log are unchanged.
 
+- Live is tuned to what operations must notice (Torre Wenaus, 2026-12-22:
+  "in-your-face importance for ops. sometimes info, always error. often
+  warn"). Routine INFO stays off it: the front's releases and the task
+  submissions that follow them are recorded and not live; one that fails is.
 - Routine successful automated imports, catalog refreshes, sweeps and crash
   maintenance stay quiet. New imports, associations, crashes, traces and
   queued studies remain visible when the record reports actual changes;

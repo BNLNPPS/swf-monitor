@@ -88,8 +88,10 @@ ACTION_DEFAULTS = {
     # the pressure front (swf-epicprod docs/CONTINUOUS_PRODUCTION.md,
     # The dispatcher)
     'front_decision': {
+        # a release is routine and quiet like any other decision (Torre
+        # Wenaus, 2026-12-22)
         'sublevel': 'low', 'live': False,
-        'outcomes': {'fed': {'sublevel': 'normal', 'live': True}},
+        'outcomes': {'fed': {'sublevel': 'normal', 'live': False}},
         'description': "One queue's decision of the pressure front's cycle: "
                        "feed or hold, with the reason, the depth in hours, "
                        "the set points and the gates; recorded on every "
@@ -241,7 +243,9 @@ ACTION_DEFAULTS = {
                        "returned JEDI task id.",
     },
     'evgen_task_submit': {
-        'sublevel': 'normal', 'live': True,
+        # routine: the front submits each task it releases, under the
+        # requester's name; a failed submission is live
+        'sublevel': 'normal', 'live': False,
         'description': "Submit an external-EVGEN campaign task to PanDA/JEDI "
                        "via the client API: build the task parameters, "
                        "assemble and upload the sandbox, record the JEDI "
