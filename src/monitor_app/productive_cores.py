@@ -14,8 +14,9 @@ COMPONENT = 'production_compute'
 PUBLISHER = 'swf-monitor:production-compute'
 POLICY = 'production-daily-core-hours-v1'
 DAYS = 90
-SITES = (('osg', 'OSG', '#b48ee8'), ('grex', 'GREX', '#7fce95'),
-         ('perlmutter', 'Perlmutter', '#e3b954'))
+# Stacked in this order, that of the dashboard's other compute plots.
+SITES = (('osg', 'OSG', '#b48ee8'), ('jlab', 'JLab', '#ff7518'),
+         ('perlmutter', 'Perlmutter', '#e3b954'), ('grex', 'GREX', '#7fce95'))
 REGISTRATION = {
     'title': 'Daily production compute',
     'description': 'Successful EIC production core-hours by completed UTC day, including legacy production labels; canaries excluded.',
@@ -52,6 +53,12 @@ def build(now=None, reread_from=None):
         site['jobs'] += int(row[6])
         site['missing'] += int(row[7])
     daily = [row for row in previous if str(start) <= row['day'] < str(reread)]
+    # A retained day from before a site joined the plot has no entry for it.
+    # The site's own days are reread once, from its first job (reread_from);
+    # before that it ran nothing.
+    for row in daily:
+        for sid, _, _ in SITES:
+            row['sites'].setdefault(sid, {'core_hours': 0.0, 'jobs': 0, 'missing': 0, 'cores': 0.0})
     day = reread
     while day < end:
         sites = {}

@@ -135,7 +135,8 @@
     stamp.classList.remove('red');
     stamp.title = days.length + ' completed UTC days · production only\n' +
       'Snapper daily production record · updated ' + data.through;
-    chart.setAttribute('aria-label', days.length + ' daily production measurements: stacked OSG, GREX and Perlmutter average cores; white total.');
+    chart.setAttribute('aria-label', days.length + ' daily production measurements: stacked ' +
+      sites.map(site => site.label).join(', ') + ' average cores; white total.');
   }
   let loading = false, retry;
   async function update() {

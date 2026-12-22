@@ -38,8 +38,8 @@ historical queues. Hover identifies each curve and its measured values.
 
 A larger **Productive average cores · daily** plot sits immediately above
 Production resource peaks in the dashboard's left column. Its 90 completed
-UTC days show additive filled areas: OSG blue, GREX green and Perlmutter
-amber, with a white line on their summed upper boundary. Each daily value is
+UTC days show additive filled areas: OSG violet, JLab orange, Perlmutter
+amber and GREX green, with a white line on their summed upper boundary. Each daily value is
 successful core-hours divided by 24. The current incomplete day is omitted;
 the compact right-hand plots retain their preceding-24-hour readings.
 
@@ -52,7 +52,9 @@ The existing PanDA Snapper counters include test jobs, so this filtered
 record has its own Snapper component, `epicprod:production_compute`, and
 cached product, `productive_cores_daily:v1`. The initial build queries 90
 days; hourly refreshes reread seven days and preserve older daily values
-from Snapper. Immutable system snaps retain each accepted history. The
+from Snapper. A site added to the plot needs its own days reread once, from
+its first job: `scripts/refresh-compute-efficiency.py --reread-from <date>`.
+Immutable system snaps retain each accepted history. The
 same hourly scheduled producer refreshes both compute products.
 
 A shallow **Pressure front ready tasks** plot below productive cores uses
