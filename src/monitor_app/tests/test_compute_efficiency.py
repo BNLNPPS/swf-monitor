@@ -101,7 +101,8 @@ class ComputeEfficiencyTests(SimpleTestCase):
             ['2026-06-01', 'NERSC_Perlmutter_epic', False, '', 10, 100, 10, 0, 0, 0, 0, 0],
             ['2026-06-02', 'NERSC_Perlmutter_epic_test', False, '', 900, 1000, 50, 0, 0, 0, 0, 0],
         ])
-        self.assertEqual(result['sites'], [{'id': 'queue:Perlmutter', 'label': 'Perlmutter'}])
+        self.assertEqual(result['sites'], [{'id': 'queue:Perlmutter', 'label': 'Perlmutter',
+                                            'full': 'NERSC_Perlmutter_epic, NERSC_Perlmutter_epic_test'}])
         self.assertAlmostEqual(result['cells'][0]['efficiency'], 100 * 910 / 1100)
 
     def test_refresh_removes_obsolete_recent_rows_but_retains_history(self):

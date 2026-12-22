@@ -55,8 +55,13 @@ of queue activity. Reported counts remain visible while inactive; missing
 trend samples remain unknown. The room places JLab's chart above its Rucio board.
 
 Display names match the authored site discs: Canada and Perlmutter. The
-shared short-name vocabulary also applies to cached site/trend names and
-report prose; internal site and queue identifiers retain their canonical keys.
+shared short-name vocabulary (`monitor_app/short_names.py`) also applies to
+cached site/trend names and report prose; internal site and queue identifiers
+retain their canonical keys. The OSG strip shows each execution site by its
+short name and gives the full name on hover. Its columns, 15 at most, are all
+as wide as the widest name shown, so a site name longer than about nine
+characters needs a short name in that table; the strip never cuts a name with
+an ellipsis.
 
 The Computing now, Work available and Campaign blocks consume
 `report.header`: display-ready values, labels, colours, details and links.

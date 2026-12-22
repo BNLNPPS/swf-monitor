@@ -72,6 +72,9 @@
   function render(data) {
     const stamps = periods(data.start, data.end, data.bucket);
     const names = new Map(data.sites.map(s => [s.id, s.label]));
+    // The hover gives the full site or queue names behind a short label.
+    const fullNames = new Map(data.sites.map(s => [s.id,
+      s.full && s.full !== s.label.replace(/^OSG · /, '') ? '<br>' + s.full : '']));
     const byCell = new Map(data.cells.map(c => [c.site + '/' + c.period, c]));
     const volume = new Map();
     data.cells.forEach(c => volume.set(c.site, (volume.get(c.site) || 0) + c.ended));
@@ -101,7 +104,7 @@
       stamps.forEach((stamp, j) => {
         const c = byCell.get(site + '/' + stamp);
         z[i][j] = c?.efficiency ?? null;
-        customdata[i][j] = c ? [c.finished, c.ended, c.jobs, c.missing] : [0, 0, 0, 0];
+        customdata[i][j] = (c ? [c.finished, c.ended, c.jobs, c.missing] : [0, 0, 0, 0]).concat(fullNames.get(site));
         if (c?.efficiency != null) annotations.push({x: x[j], y: names.get(site), xref: 'x', yref: 'y',
           text: Math.round(c.efficiency) + '%<br><span style="font-size:10px">' + hours(c.ended) + ' core-h</span>',
           showarrow: false, font: {size: 12, color: '#17232c'}});
@@ -112,7 +115,7 @@
     Plotly.react(node('heatmap'), [{type: 'heatmap', x, y: sites.map(s => names.get(s)), z, customdata,
       zmin: 0, zmax: 100, colorscale: [[0, '#e59ca0'], [0.5, '#f4e8ad'], [1, '#79bf91']],
       xgap: 1, ygap: 1, hoverongaps: false,
-      colorbar: {title: '%'}, hovertemplate: '%{y}<br>%{x}<br>%{z:.1f}% successful core-hours' +
+      colorbar: {title: '%'}, hovertemplate: '%{y}%{customdata[4]}<br>%{x}<br>%{z:.1f}% successful core-hours' +
         '<br>%{customdata[0]:,.1f} successful / %{customdata[1]:,.1f} ended core-h' +
         '<br>%{customdata[2]:,} ended jobs · %{customdata[3]:,} missing timings<extra></extra>'}],
     {...layout, title: {text: 'Efficiency by site and ' + data.bucket, x: 0.02}, annotations,
@@ -131,7 +134,7 @@
       connectgaps: false, visible: selected && selected !== site ? 'legendonly' : true,
       customdata: stamps.map(stamp => byCell.get(site + '/' + stamp)?.ended || 0),
       line: {width: Math.max(1, 6 * volume.get(site) / largestVolume)}, marker: {size: 6},
-      hovertemplate: '<b>' + names.get(site) + '</b><br>%{x}<br>%{y:.1f}%<br>%{customdata:,.1f} ended core-h' +
+      hovertemplate: '<b>' + names.get(site) + '</b>' + fullNames.get(site) + '<br>%{x}<br>%{y:.1f}%<br>%{customdata:,.1f} ended core-h' +
         '<br>Selected window: ' + number(100 * volume.get(site) / totals[1]) + '% of processing · ' +
         hours(volume.get(site)) + ' core-h<extra></extra>'}));
     Plotly.react(node('trends'), lines, {...layout,

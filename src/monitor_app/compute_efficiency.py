@@ -463,9 +463,10 @@ def _queue_labels():
 
 def display_data(value, start, end, bucket='month', exclude=False):
     """Sum hours into periods, then form ratios; retain unknown timing counts."""
+    from .comp_snapshot import _uncut_site
     labels = _queue_labels()
     totals = defaultdict(lambda: [0.0, 0.0, 0, 0])
-    sites = {}
+    sites, full_names = {}, defaultdict(set)
     for row in value.get('daily', []):
         day = date.fromisoformat(row[0])
         if not start <= day <= end:
@@ -473,12 +474,13 @@ def display_data(value, start, end, bucket='month', exclude=False):
         queue, pool, execution = row[1:4]
         # These historical test/GPU/ES queues used the same physical system.
         family = 'NERSC_Perlmutter_epic' if queue.startswith('NERSC_Perlmutter_') else queue
-        name = short_name(execute_site_label(execution)) if pool else (
-            labels.get(family) or short_name(queue))
+        full = _uncut_site(execute_site_label(execution)) if pool else queue
+        name = short_name(full) if pool else labels.get(family) or short_name(queue)
         sid = ('osg:' if pool else 'queue:') + str(name)
         label = 'OSG · ' + str(name) if pool else str(name)
         period = (day.replace(day=1) if bucket == 'month' else day - timedelta(days=day.weekday()))
         sites[sid] = label
+        full_names[sid].add(str(full))
         finished, ended, jobs, missing = row[4:8]
         if exclude:
             finished -= row[8]; ended -= row[9]; jobs -= row[10]; missing -= row[11]
@@ -490,7 +492,8 @@ def display_data(value, start, end, bucket='month', exclude=False):
         cells.append({'site': sid, 'period': period, 'finished': finished, 'ended': ended,
                       'jobs': int(jobs), 'missing': int(missing),
                       'efficiency': 100 * finished / ended if ended >= MIN_HOURS else None})
-    return {'sites': [{'id': sid, 'label': label} for sid, label in sites.items()],
+    return {'sites': [{'id': sid, 'label': label, 'full': ', '.join(sorted(full_names[sid]))}
+                      for sid, label in sites.items()],
             'cells': cells, 'start': str(start), 'end': str(end), 'bucket': bucket,
             'exclude_task': INCIDENT_TASK if exclude else None, 'minimum_hours': MIN_HOURS,
             'through': value.get('through')}

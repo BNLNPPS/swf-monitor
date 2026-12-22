@@ -2,7 +2,11 @@
 board lines, compact tables, titles. One filter, so a name reads the same
 everywhere it is shortened (Torre Wenaus, 2026-10-22); templates use it as
 ``{{ name|short }}`` (swf_fmt). A name with no short form passes through
-unchanged, and the full name stays in the record and on detail pages.
+unchanged, and the full name stays in the record, on detail pages and in the
+hover text wherever the short one is shown.
+
+The dash's OSG strip holds 15 columns, all as wide as its widest name, so a
+site name wider than one column (about nine characters) needs an entry here.
 """
 import re
 
@@ -31,6 +35,15 @@ SHORT_NAMES = {
     'ND_CAMLGPU': 'ND-CAML',
     'Pervasive Technology Institute': 'PTU',
     'Purdue Geddes': 'Geddes',
+    'NotreDame': 'ND',
+    'BNL-SDCC': 'BNL',
+    'MI-HORUS': 'HORUS',
+    'FNAL_GPGrid': 'GPGrid',
+    'Alabama-CHPC': 'Alabama',
+    'UWMad-CAI-Infer': 'UW-CAI',
+    'BEOCAT-SLATE': 'Beocat',
+    'Kansas State University': 'K-State',
+    'UChicago_Pile': 'Pile',
     # the OSG pools our submit host negotiates in, by central manager
     'cm-1.ospool.osg-htc.org': 'OSPool',
     'cm-2.ospool.osg-htc.org': 'OSPool',
