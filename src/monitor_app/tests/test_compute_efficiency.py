@@ -49,7 +49,8 @@ class ComputeEfficiencyTests(SimpleTestCase):
         self.assertEqual(sites['jlab']['efficiency'], 90)
         self.assertEqual([site['short'] for site in result['sites']],
                          ['OSG', 'JLab', 'Perl', 'Google', 'GREX'])
-        for row in [result['months'][0], *sites.values()]:
+        self.assertIsNone(sites['google']['core_hours_per_day'])
+        for row in [result['months'][0], *(row for sid, row in sites.items() if sid != 'google')]:
             self.assertEqual(row['days'], 15.5)
             self.assertAlmostEqual(row['core_hours_per_day'], row['ended'] / 15.5)
             self.assertAlmostEqual(row['productive_cores'], row['finished'] / (15.5 * 24))
