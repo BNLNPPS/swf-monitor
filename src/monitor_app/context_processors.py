@@ -338,8 +338,13 @@ def system_status_nav(request):
         'system_status_reason': summary.get('overall_reason', ''),
         'system_status_latest_checked_at': summary.get('latest_checked_at'),
         'external_face_base_url': external_face_base_url(),
+        'monitor_prefix': settings.MONITOR_PREFIX,
+        'public_prefix': settings.PUBLIC_PREFIX,
+        'monitor_csrf_cookie': settings.CSRF_COOKIE_NAME,
+        'remote_csrf_cookie': 'csrftoken_' + settings.PUBLIC_PREFIX.strip('/'),
+        'dev_revisions': settings.DEV_REVISIONS,
         'teamcomms_url': (
-            f'https://{settings.SWF_TEAMCOMMS_PUBLIC_HOST}/prod/teamcomms/'
+            f'https://{settings.SWF_TEAMCOMMS_PUBLIC_HOST}{settings.PUBLIC_PREFIX}/teamcomms/'
             if settings.SWF_TEAMCOMMS_ENABLED else ''
         ),
         # The User admin entry appears only for those who may use it

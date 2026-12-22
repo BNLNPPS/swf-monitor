@@ -20,6 +20,11 @@ fi
 
 set -e
 
+if [[ "$(realpath "${BASH_SOURCE[0]}")" == /data/wenauseic/swf-dev/* ]]; then
+    echo "Production deployment disabled in the development monitor tree." >&2
+    exit 1
+fi
+
 DEPLOY_ROOT="/opt/swf-monitor"
 REPO_URL="https://github.com/BNLNPPS/swf-monitor.git"
 CURRENT_USER="wenauseic"

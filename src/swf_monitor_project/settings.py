@@ -262,6 +262,9 @@ USE_TZ = True
 # Subpath deployment configuration
 # For production deployments served under a subpath (e.g., /swf-monitor/)
 DEPLOYMENT_SUBPATH = config('SWF_DEPLOYMENT_SUBPATH', default='')
+MONITOR_PREFIX = DEPLOYMENT_SUBPATH or '/swf-monitor'
+PUBLIC_PREFIX = config('SWF_PUBLIC_PREFIX', default='/prod')
+DEV_REVISIONS = {}
 
 if DEPLOYMENT_SUBPATH:
     # Production subpath deployment
@@ -333,7 +336,7 @@ SPECTACULAR_SETTINGS = {
     # Relative server base so Swagger UI's try-it-out joins endpoint paths
     # onto the application mount rather than the host root. The swf-remote
     # proxy rewrites it to the /prod mount, so one setting serves both faces.
-    "SERVERS": [{"url": "/swf-monitor/"}],
+    "SERVERS": [{"url": MONITOR_PREFIX + "/"}],
     # Serve Swagger UI / Redoc assets from the sidecar package rather than
     # a public CDN, so the pages work without external asset loads.
     "SWAGGER_UI_DIST": "SIDECAR",

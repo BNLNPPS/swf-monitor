@@ -1,0 +1,22 @@
+[Unit]
+Description=SWF development monitor (%i)
+After=network.target postgresql.service redis.service
+
+[Service]
+Type=simple
+User=wenauseic
+Group=eic
+WorkingDirectory=/data/wenauseic/swf-dev/current
+ExecStart=/data/wenauseic/swf-dev/venv/bin/python -IB swf-monitor/deploy/dev/run.py %i
+UMask=0077
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/data/wenauseic/swf-dev/tmp
+ReadWritePaths=/data/wenauseic/swf-dev/personal
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

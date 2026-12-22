@@ -28,11 +28,13 @@ remain in TeamComms navigation rather than separate System-menu entries. The lin
 the existing devcloud account session. The UI provides the shared overview,
 Entries list at `/entries` and editor at `/entries/<UUID>` beneath that prefix.
 
-The [TC board](https://epic-devcloud.org/prod/teamcomms/entries?board=tc)
-lists active entries tagged `scroll-board`. A link to
+The [production board](https://epic-devcloud.org/prod/teamcomms/entries?board=tc)
+and the [development Whiteboard](https://epic-devcloud.org/dev/teamcomms/entries?board=tc)
+list the same active entries tagged `scroll-board`. A link to
 `/entries/<UUID>?board=tc` opens the rendered item under the reader's
-devcloud login. The board name returns to the list. **Edit** opens the
-revision editor. **Delete** archives the item after confirmation. The
+devcloud login. The board name returns to the list. In development, **New item** and **Edit**
+open the Whiteboard Markdown editor with a split preview. **History** opens
+the Entries revision editor. **Delete** archives the item after confirmation. The
 Entries service limits removal to the original creator or a team admin
 with write access, including removal through a tag change or a restore.
 
@@ -368,7 +370,12 @@ The credential is transferred through SSH and stored outside Git. User
 credentials are managed on the existing devcloud account page. Missing
 configuration denies TC access. The route defaults to disabled.
 
-The dependency is pinned to a reviewed teamcomms-ai Git revision and installed
+Develop Scroll and Whiteboard on [teamcomms-ai main](https://github.com/wenaus/teamcomms-ai/tree/main).
+Use the [development deployment](DEVELOPMENT_DEPLOYMENT.md) to test a pushed
+commit. Promote the same full commit to `requirements.txt` and `pyproject.toml`
+on the current SWF baseline when it is ready for production.
+
+The production dependency is pinned to a reviewed teamcomms-ai Git revision and installed
 non-editable in the shared development virtualenv. A full monitor deployment
 copies that environment, applies migrations and installs the Apache route.
 Requirements changes must be installed in the shared environment before

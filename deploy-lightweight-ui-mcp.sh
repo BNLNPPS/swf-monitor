@@ -13,6 +13,11 @@
 set -euo pipefail
 shopt -s inherit_errexit
 
+if [[ "$(realpath "${BASH_SOURCE[0]}")" == /data/wenauseic/swf-dev/* ]]; then
+    echo "Production deployment disabled in the development monitor tree." >&2
+    exit 1
+fi
+
 DEPLOY_ROOT="${SWF_DEPLOY_ROOT:-/opt/swf-monitor}"
 CURRENT_DIR="$DEPLOY_ROOT/current"
 SHARED_STATIC="$DEPLOY_ROOT/shared/static"

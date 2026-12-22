@@ -37,7 +37,7 @@ class MonitorAppConfig(AppConfig):
         message processing when multiple Django processes share the same DB.
         """
         # Only connect under mod_wsgi (the production Apache process)
-        if 'mod_wsgi' not in sys.modules:
+        if settings.DEV_REVISIONS or 'mod_wsgi' not in sys.modules:
             context = sys.argv[1] if len(sys.argv) > 1 else 'unknown'
             # Routine for every management command and capture subprocess —
             # diagnostic only, so it must not land in the durable log.

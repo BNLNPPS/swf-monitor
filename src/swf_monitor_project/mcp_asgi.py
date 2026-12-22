@@ -122,7 +122,8 @@ external face it is filled in from the sign-in. Details: the repository's
 
 
 async def _send_setup_page(send) -> None:
-    body = _SETUP_PAGE.encode("utf-8")
+    body = (_SETUP_PAGE.replace("/prod/mcp/", settings.PUBLIC_PREFIX + "/mcp/")
+            .replace("/swf-monitor/mcp/", settings.MONITOR_PREFIX + "/mcp/")).encode("utf-8")
     await send({
         "type": "http.response.start",
         "status": 200,
@@ -206,7 +207,7 @@ class MCPRequestGuard:
         """Accept common proxy forms: /, /mcp[/...], or /swf-monitor/mcp[/...]."""
         path = scope.get("path", "")
         root_path = scope.get("root_path", "")
-        for prefix in ("/swf-monitor/mcp", "/mcp"):
+        for prefix in (settings.MONITOR_PREFIX + "/mcp", "/mcp"):
             if path == prefix or path.startswith(prefix + "/"):
                 scope = dict(scope)
                 scope["root_path"] = root_path + prefix
@@ -245,7 +246,7 @@ _django_application = get_asgi_application()
 # The SSE stream path, in the forms Apache and dev servers present it.
 # FORCE_SCRIPT_NAME strips the subpath inside Django's ASGI handler.
 _SSE_STREAM_PATHS = (
-    "/swf-monitor/api/messages/stream/",
+    settings.MONITOR_PREFIX + "/api/messages/stream/",
     "/api/messages/stream/",
 )
 
@@ -259,8 +260,9 @@ class StreamRouter:
 
     async def __call__(self, scope, receive, send):
         path = scope.get("path", "")
+        tc_path = settings.MONITOR_PREFIX + "/teamcomms"
         if scope.get("type") == "http" and (
-                path == "/swf-monitor/teamcomms" or path.startswith("/swf-monitor/teamcomms/")):
+                path == tc_path or path.startswith(tc_path + "/")):
             if _teamcomms_proxy is None:
                 await _send_json(send, 503, {"error": "TeamComms is not enabled"})
             else:
