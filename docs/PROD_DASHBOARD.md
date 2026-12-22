@@ -188,8 +188,10 @@ references to the list; an outline takes no space, so the text does not
 move.
 
 A pool's negotiator holding our OSG submitter at its fair-share limit is
-OSG's normal mode of operation: it has no Production now line (Torre
-Wenaus, 2026-12-22) and never turns OSG's bullet amber.
+OSG's normal mode of operation: it has no Production now line and never
+turns OSG's bullet amber. While it holds, OSG's title row shows FAIR SHARE
+in small amber capitals under the weekly average cores, with the pool and
+the cycle's time on hover (Torre Wenaus, 2026-12-22).
 The snapshot's notice means our submitter reached its fair-share limit during the
 last reported negotiation cycle. Existing pilots keep their slots;
 later cycles may grant more. The reading is the OSG submit host reporter's

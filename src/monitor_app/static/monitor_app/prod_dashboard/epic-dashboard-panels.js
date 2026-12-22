@@ -108,11 +108,11 @@ rightColumn.insertBefore(document.getElementById('report'),document.getElementBy
 
 (() => {
  const info=document.getElementById('detail');
- let active=null,text='',timer=null,x=0,y=0;
+ let active=null,text='',timer=null,expiry=null,x=0,y=0;
  info.setAttribute('role','tooltip');
  info.style.pointerEvents='none';
  function hide(){
-  clearTimeout(timer);info.style.display='none';
+  clearTimeout(timer);clearTimeout(expiry);info.style.display='none';
   if(active)active.setAttribute('title',text);
   active=null;
  }
@@ -121,6 +121,16 @@ rightColumn.insertBefore(document.getElementById('report'),document.getElementBy
   info.style.left=Math.max(8,Math.min(x+12,innerWidth-box.width-8))+'px';
   info.style.top=Math.max(8,Math.min(y+14,innerHeight-box.height-8))+'px';
  }
+ // A resting pointer never keeps the card over the panels: it goes after ten
+ // seconds and comes back when the pointer moves.
+ function expire(){
+  clearTimeout(expiry);
+  expiry=setTimeout(()=>{info.style.display='none';},10000);
+ }
+ // A refresh can replace the element under the pointer, which then never
+ // sends the pointerout that hides its card.
+ new MutationObserver(()=>{if(active&&!active.isConnected)hide();})
+  .observe(document.body,{childList:true,subtree:true});
  function schedule(){
   clearTimeout(timer);
   timer=setTimeout(()=>{
@@ -128,20 +138,21 @@ rightColumn.insertBefore(document.getElementById('report'),document.getElementBy
    info.textContent=text;
    info.style.right='auto';info.style.bottom='auto';
    info.style.maxWidth=Math.min(440,innerWidth-16)+'px';
-   info.style.display='block';position();
+   info.style.display='block';position();expire();
   },150);
  }
  document.addEventListener('pointerover',event=>{
   if(active&&active.contains(event.target))return;
   const target=event.target.closest('[title]');
-  if(!target||!target.getAttribute('title'))return;
+  if(!target||!target.getAttribute('title')){if(active)hide();return;}
   hide();active=target;text=target.getAttribute('title');
   target.removeAttribute('title');x=event.clientX;y=event.clientY;schedule();
  });
  document.addEventListener('pointermove',event=>{
   if(!active)return;
+  if(!active.isConnected||!active.contains(event.target)){hide();return;}
   x=event.clientX;y=event.clientY;
-  if(info.style.display==='block')position();else schedule();
+  if(info.style.display==='block'){position();expire();}else schedule();
  });
  document.addEventListener('pointerout',event=>{
   if(active&&!active.contains(event.relatedTarget))hide();

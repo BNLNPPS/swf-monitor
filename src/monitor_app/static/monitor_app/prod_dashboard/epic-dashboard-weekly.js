@@ -52,7 +52,7 @@
   }
   const source = document.currentScript.src;
   function render(label) {
-    const content = label.querySelector('a') || label;
+    const content = label.querySelector('a:not(.site-fair-share)') || label;
     content.textContent = label.dataset.overrideText || label.dataset.weeklyText || '… avg cores/1wk';
     label.title = label.dataset.overrideDetail || label.dataset.weeklyTitle || '';
     label.style.color = label.dataset.overrideText ? 'var(--red)' : '';

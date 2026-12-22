@@ -415,14 +415,18 @@
       text(body, site.status_reason || site.status_label || 'Status unavailable');
     }
     // The upper right cites the site's numbered Production now lines (the
-    // core limit, fair share and feed switch among them), then the weekly
-    // average in grey (PROD_DASHBOARD.md).
+    // core limit and feed switch among them), then the weekly average in
+    // grey, FAIR SHARE under it while the pool holds us at our share
+    // (PROD_DASHBOARD.md).
     const weekly = panel.querySelector('.weekly-cores');
     if (weekly) {
       config.setWeeklyOverride(weekly, null);
       weekly.style.display = status && site.status_label ? 'none' : '';  // a status label takes its place
+      const share = site.fair_share && site.fair_share.notice;
+      weekly.querySelectorAll('.site-fair-share').forEach(node => node.remove());
+      weekly.classList.toggle('has-share', Boolean(share));
+      if (share) weekly.append(anchor(share.link, 'site-fair-share gold', 'FAIR SHARE', share.detail));
     }
-    panel.querySelectorAll('.site-fair-share').forEach(node => node.remove());
     renderNotices(panel, site.notices || []);
     const pillars = panel.querySelectorAll('.queuepillar.svgcolumn');
     const titles = [(partialThreads ? 'At least ' : '') + number(values[0]) + ' payload cores; ' + number(values[1]) + ' cores finished, ' +
