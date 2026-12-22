@@ -780,13 +780,10 @@ class _Build:
 
     def live_summary(self, site_name):
         """The epicprod-live panel's standing line (COMP_SNAPSHOT.md, Live;
-        Torre Wenaus, 2026-12-22: "new tasks. x/y finished/failed jobs. n
-        approvals"): the live window's production tasks created, jobs ended
-        and campaign plan entries approved, with the breakdown by site and
-        approver as ``detail``. Errors are in the panel's level counts."""
-        from monitor_app.epicprod_logging import EPICPROD_APP_NAME
-        from monitor_app.live_curated import _people, _who
-        from monitor_app.models import AppLog
+        Torre Wenaus, 2026-12-22: "new tasks. x/y finished/failed jobs"):
+        the live window's production tasks created and jobs ended, with the
+        breakdown by site as ``detail``. Errors are in the panel's level
+        counts, plan approvals on physics-live."""
         since = self.now - timedelta(hours=LIVE_WINDOW_H)
 
         def by_site(pairs):
@@ -803,14 +800,6 @@ class _Build:
         ended = self.ended('computingsite', since)
         finished = by_site((q, e['finished']) for q, e in ended.items())
         failed = by_site((q, e['failed']) for q, e in ended.items())
-        plan = list(AppLog.objects.filter(
-            app_name=EPICPROD_APP_NAME, timestamp__gte=since, extra_data__outcome='ok',
-            extra_data__action='campaign_plan_set').values('extra_data'))
-        people = _people(plan)
-        approvals = {}
-        for r in plan:
-            who = _who(r['extra_data'].get('username'), people)
-            approvals[who] = approvals.get(who, 0) + int(r['extra_data'].get('entries_set') or 0)
 
         def listed(label, pairs):
             pairs = [(k, n) for k, n in pairs if n]
@@ -818,10 +807,8 @@ class _Build:
 
         return {'tasks': sum(n for _, n in tasks),
                 'finished': sum(n for _, n in finished), 'failed': sum(n for _, n in failed),
-                'approvals': sum(approvals.values()),
                 'detail': '\n'.join(listed('New tasks', tasks) + listed('Finished', finished)
-                                    + listed('Failed', failed)
-                                    + listed('Approvals', approvals.items()))}
+                                    + listed('Failed', failed))}
 
     def completed_tasks(self, site_name, hours=24):
         """The production tasks that completed in the last ``hours``

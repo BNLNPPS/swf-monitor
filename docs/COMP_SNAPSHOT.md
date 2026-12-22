@@ -618,9 +618,9 @@ None of these changes the records on the logs page.
 
 `summary` is the dashboard panel's standing line, the window in counts
 (Torre Wenaus, 2026-12-22): `tasks` the production tasks created,
-`finished` and `failed` the production jobs ended, `approvals` the campaign
-plan entries approved, and `detail` the breakdown by site and approver.
-Trials are not counted. Errors are not in it: `counts` below carries them.
+`finished` and `failed` the production jobs ended, and `detail` the
+breakdown by site. Trials are not counted. Errors are not in it, as `counts`
+below carries them, nor plan approvals, which physics-live shows.
 It is null when a reading failed.
 
 `counts` are the live stream's records of the window (`hours`, 12) at

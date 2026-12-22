@@ -684,8 +684,7 @@
       const s = live.summary;
       const some = (n, what) => number(n) + ' ' + what + (n === 1 ? '' : 's');
       const said = [s.tasks ? some(s.tasks, 'new task') : '',
-        number(s.finished) + '/' + number(s.failed) + ' finished/failed jobs',
-        s.approvals ? some(s.approvals, 'approval') : ''].filter(Boolean);
+        number(s.finished) + '/' + number(s.failed) + ' finished/failed jobs'].filter(Boolean);
       summary.title = s.detail || '';
       summary.append(said.join('. ') + '.');
     }
