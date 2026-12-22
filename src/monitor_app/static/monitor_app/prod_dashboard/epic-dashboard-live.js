@@ -678,7 +678,20 @@
     list(live.counts).forEach(c => counts.append(anchor(c.link, color(c.level),
       c.level + ' (' + c.count + ')',
       'Live stream records at ' + c.level + ' in the last ' + live.hours + ' h')));
+    // The standing line: the window in counts (COMP_SNAPSHOT.md, Live).
+    const summary = live.summary && element('div', 'livesummary');
+    if (summary) {
+      const s = live.summary;
+      const some = (n, what) => number(n) + ' ' + what + (n === 1 ? '' : 's');
+      const said = [s.tasks ? some(s.tasks, 'new task') : '',
+        number(s.finished) + '/' + number(s.failed) + ' finished/failed jobs',
+        s.approvals ? some(s.approvals, 'approval') : ''].filter(Boolean);
+      summary.title = s.detail || '';
+      summary.append(said.join('. ') + '. ',
+        element('span', s.errors ? 'red' : '', some(s.errors, 'error') + '.'));
+    }
     document.querySelector('#events .board').replaceChildren(
+      ...(summary ? [summary] : []),
       ...(counts.childElementCount ? [counts] : []), ...rows);
     // Each line's number, in its colour, where the bullet was: the site
     // panels cite these numbers (PROD_DASHBOARD.md).

@@ -552,7 +552,8 @@ completes, and stays on the screen at INFO for three hours (SysConfig
 failure like any other. The front's releases from the ready buffer (its
 `front_decision` records with outcome `fed`) are routine and are not shown:
 the dashboard header counts the last hour's, and the action log keeps the
-records (Torre Wenaus, 2026-12-22). An item added to What's new is shown at
+records (Torre Wenaus, 2026-12-22). A production finding (`production_finding`) is shown at INFO for the
+window's 12 hours. An item added to What's new is shown at
 INFO for 12 hours (SysConfig `comp.live.whats_new_hours`; Torre Wenaus,
 2026-10-30; WHATS_NEW.md), titled "What's new: <item title>" with its
 summary as the detail. The records ride
@@ -614,6 +615,13 @@ A record leaves the floor when it is no longer news:
   "..."` writes one through the log REST endpoint.
 
 None of these changes the records on the logs page.
+
+`summary` is the dashboard panel's standing line, the window in counts
+(Torre Wenaus, 2026-12-22): `tasks` the production tasks created,
+`finished` and `failed` the production jobs ended, `approvals` the campaign
+plan entries approved, `errors` the live stream's records at ERROR or
+CRITICAL, recovered ones included, and `detail` the breakdown by site and
+approver. Trials are not counted. It is null when a reading failed.
 
 `counts` are the live stream's records of the window (`hours`, 12) at
 INFO, WARNING and ERROR, in that order, zero included, each with its

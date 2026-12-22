@@ -295,7 +295,15 @@ rules keep, in normal weight, the panel growing downward (Torre Wenaus,
 re-trip, a record a later one on its subject supersedes and a record an
 operator has answered leave it (COMP_SNAPSHOT.md, Live). OSG's
 fair-share hold is recorded at info level, so it never reaches the panel.
-The panel's first line reads INFO (j) WARNING (n) ERROR (m), the
+The panel opens with a standing line, the last 12 hours in counts
+(the snapshot's `live.summary`; Torre Wenaus, 2026-12-22):
+
+    28 new tasks. 5,475/44 finished/failed jobs. 276 approvals. 0 errors.
+
+Its hover gives the breakdown by site and approver. New tasks and approvals
+are left out at zero; errors always show, red when there are any. Production
+findings are listed at INFO for the 12 hours.
+The next line reads INFO (j) WARNING (n) ERROR (m), the
 window's live records by level, zero included, grey, yellow and red in
 Production now's body text (10 px, normal weight; Torre Wenaus,
 2026-10-28: "it is loud enough without bold"), each opening exactly those

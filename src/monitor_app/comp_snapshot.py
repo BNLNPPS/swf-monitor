@@ -444,9 +444,10 @@ class _Build:
 
     # -- readings -------------------------------------------------------
 
-    def ended(self, column):
-        """Production jobs ended in the last hour by ``column``: counts and
-        core-hours, finished and failed."""
+    def ended(self, column, since=None):
+        """Production jobs ended in the last hour, or since ``since``, by
+        ``column``: counts and core-hours, finished and failed."""
+        since = since or self.hour_ago
         out = {}
         sql = f'''
             SELECT {column}, jobstatus, COUNT(*),
@@ -461,7 +462,7 @@ class _Build:
                WHERE endtime >= %s AND processingtype = 'epicproduction'
                  AND jobstatus IN ('finished', 'failed'){self.not_trial()}) t
             GROUP BY 1, 2'''
-        for key, status, n, core_h in _rows(sql, (self.hour_ago, self.hour_ago)):
+        for key, status, n, core_h in _rows(sql, (since, since)):
             entry = out.setdefault(key or '', {'finished': 0, 'failed': 0,
                                                'finished_core_h': 0.0, 'failed_core_h': 0.0})
             entry[status] = int(n)
@@ -776,6 +777,53 @@ class _Build:
                            f"received {files:,} RECO files, {events:,} events at JLab in {hours} h"
                            if items else f'no science arrived at JLab in {hours} h'),
                 'items': items}
+
+    def live_summary(self, site_name):
+        """The epicprod-live panel's standing line (COMP_SNAPSHOT.md, Live;
+        Torre Wenaus, 2026-12-22: "new tasks. x/y finished/failed jobs. n
+        approvals. 0 errors"): the live window's production tasks created,
+        jobs ended, campaign plan entries approved and live errors, with
+        the breakdown by site and approver as ``detail``."""
+        from monitor_app.epicprod_logging import EPICPROD_APP_NAME, live_stream_q
+        from monitor_app.live_curated import _people, _who
+        from monitor_app.models import AppLog
+        since = self.now - timedelta(hours=LIVE_WINDOW_H)
+
+        def by_site(pairs):
+            out = {}
+            for queue, n in pairs:
+                name = site_name.get(queue) or short_name(queue) or 'no site'
+                out[name] = out.get(name, 0) + int(n or 0)
+            return sorted(((s, n) for s, n in out.items() if n), key=lambda x: (-x[1], x[0]))
+
+        tasks = by_site(_rows(f'''
+            SELECT site, COUNT(*) FROM "{self.S}"."jedi_tasks"
+            WHERE creationdate >= %s AND processingtype = 'epicproduction'{self.not_trial()}
+            GROUP BY 1''', (since.astimezone(dt_timezone.utc).replace(tzinfo=None),)))
+        ended = self.ended('computingsite', since)
+        finished = by_site((q, e['finished']) for q, e in ended.items())
+        failed = by_site((q, e['failed']) for q, e in ended.items())
+        plan = list(AppLog.objects.filter(
+            app_name=EPICPROD_APP_NAME, timestamp__gte=since, extra_data__outcome='ok',
+            extra_data__action='campaign_plan_set').values('extra_data'))
+        people = _people(plan)
+        approvals = {}
+        for r in plan:
+            who = _who(r['extra_data'].get('username'), people)
+            approvals[who] = approvals.get(who, 0) + int(r['extra_data'].get('entries_set') or 0)
+        errors = AppLog.objects.filter(live_stream_q(), timestamp__gte=since,
+                                       levelname__in=('ERROR', 'CRITICAL')).count()
+
+        def listed(label, pairs):
+            pairs = [(k, n) for k, n in pairs if n]
+            return [f"{label}: {', '.join(f'{k} {n:,}' for k, n in pairs)}"] if pairs else []
+
+        return {'tasks': sum(n for _, n in tasks),
+                'finished': sum(n for _, n in finished), 'failed': sum(n for _, n in failed),
+                'approvals': sum(approvals.values()), 'errors': errors,
+                'detail': '\n'.join(listed('New tasks', tasks) + listed('Finished', finished)
+                                    + listed('Failed', failed)
+                                    + listed('Approvals', approvals.items()))}
 
     def completed_tasks(self, site_name, hours=24):
         """The production tasks that completed in the last ``hours``
@@ -1518,6 +1566,9 @@ def build():
     alarms = b.part('alarms', b.production_alarms, [])
     site_name = {q['id']: short_name(s.get('name') or s['id'])
                  for s in sites_cfg for q in s.get('queues', [])}
+    live = b.part('live', _live_records, None)
+    if live is not None:
+        live['summary'] = b.part('live_summary', lambda: b.live_summary(site_name), None)
     record = {
         'schema': SCHEMA,
         'observed_at': b.now.isoformat(),
@@ -1531,7 +1582,7 @@ def build():
                        b.part('assessment', _assessment_freshness, None))
                    + b.part('notices', _notice_items, []),
                    'assessment': b.part('daily_assessment', _latest_daily_assessment, None)},
-        'live': b.part('live', _live_records, None),
+        'live': live,
         'tasks': b.part('tasks', lambda: b.floor_tasks(site_name, alarms, site_of), None),
         'paused': b.part('paused', lambda: b.paused_tasks(site_name), None),
         'completed': b.part('completed', lambda: b.completed_tasks(site_name), None),
@@ -1817,8 +1868,9 @@ def _move_detail(extra, at, task_name):
 def _live_records():
     """The epicprod-live screen: the newest warning and error records of
     the live stream, the logs page's live view (ACTION_STREAM.md), each
-    with its own page, a task Move at INFO for ``comp.live.move_hours``, and
-    an item added to What's new at INFO for ``comp.live.whats_new_hours``.
+    with its own page, a production finding at INFO, a task Move at INFO
+    for ``comp.live.move_hours``, and an item added to What's new at INFO
+    for ``comp.live.whats_new_hours``.
     The room reads the record anonymously and the logs page is behind the
     login wall, so the records ride here. The floor is live now: records
     from the window only, a node guard trip only for a node new to the
@@ -1842,6 +1894,7 @@ def _live_records():
         hours=_live_hours('comp.live.whats_new_hours', LIVE_WHATS_NEW_HOURS))
     rows = (AppLog.objects.filter(live_stream_q())
             .filter(Q(levelname__in=LIVE_LEVELS)
+                    | Q(levelname='INFO', extra_data__action='production_finding')
                     | Q(levelname='INFO', timestamp__gte=moves_since,
                         extra_data__action='panda_task_operation',
                         extra_data__operation='reassign')
