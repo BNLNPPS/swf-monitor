@@ -29,7 +29,7 @@ trend lines. The PanDA hub and the dashboard's Computing now heading link
 to this history.
 
 The dashboard's panel below Storage has three monthly plots, each with
-OSG, Perlmutter and GREX curves: efficiency, total average cores (labelled
+OSG, JLab, Perlmutter ("Perl" in the legend) and GREX curves: efficiency, total average cores (labelled
 **Cores / day**), and productive average cores; the efficiency plot also has a
 Google curve, whose few cores would draw flat lines on the other two. Each plot also shows an overall
 reading for the preceding 24 hours and one overall monthly average since May.

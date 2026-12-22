@@ -56,7 +56,7 @@
     const sites = (data.sites || []).map(site => ({...site,
       months: [...site.months, today(current?.sites?.[site.id])]}));
     panel.querySelector('.efficiency-legend').replaceChildren(...sites.map(site => {
-      const label = document.createElement('span'); label.textContent = '━ ' + site.label;
+      const label = document.createElement('span'); label.textContent = '━ ' + (site.short || site.label);
       label.style.color = site.color;
       label.title = site.label + ' · last 24h\n' + metrics.map(metric =>
         metric.label + ': ' + reading(metric, current?.sites?.[site.id])).join('\n');

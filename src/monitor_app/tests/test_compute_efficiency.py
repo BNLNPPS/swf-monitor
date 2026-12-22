@@ -39,12 +39,16 @@ class ComputeEfficiencyTests(SimpleTestCase):
             ['2026-05-02', 'BNL_OSG_PanDA_1', True, 'site:B', 120, 240, 5, 0],
             ['2026-05-02', 'NERSC_Perlmutter_epic_test', False, '', 240, 960, 20, 0],
             ['2026-05-02', 'UM_GREX_PanDA_1', False, '', 480, 480, 20, 0],
+            ['2026-05-02', 'JLAB_PanDA_1', False, '', 90, 100, 4, 0],
         ]
         result = dashboard_data({'daily': rows, 'through': '2026-05-16T12:00:00+00:00'}, None)
         sites = {site['id']: site['months'][0] for site in result['sites']}
         self.assertEqual(sites['osg']['ended'], 720)
         self.assertEqual(sites['perlmutter']['efficiency'], 25)
         self.assertEqual(sites['grex']['efficiency'], 100)
+        self.assertEqual(sites['jlab']['efficiency'], 90)
+        self.assertEqual([site['short'] for site in result['sites']],
+                         ['OSG', 'JLab', 'Perl', 'Google', 'GREX'])
         for row in [result['months'][0], *sites.values()]:
             self.assertEqual(row['days'], 15.5)
             self.assertAlmostEqual(row['core_hours_per_day'], row['ended'] / 15.5)

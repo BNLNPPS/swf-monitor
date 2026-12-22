@@ -37,10 +37,14 @@ DEFAULT_COMMISSIONING_TASKS = [41463, 41469, 41479, 41480]
 # broken close-out step could not close on 28-29 October. SysConfig
 # ``compute_efficiency.commissioning_jobs`` [PandaID].
 DEFAULT_COMMISSIONING_JOBS = [6341816, 6359213, 6359214, 6359215]
+# In legend order (Torre Wenaus, 2026-12-22).
 DASHBOARD_SITES = (('osg', 'OSG', '#b48ee8'),
+                   ('jlab', 'JLab', '#ff7518'),
                    ('perlmutter', 'Perlmutter', '#e3b954'),
-                   ('grex', 'GREX', '#7fce95'),
-                   ('google', 'Google', '#6fb7f2'))
+                   ('google', 'Google', '#6fb7f2'),
+                   ('grex', 'GREX', '#7fce95'))
+# The dashboard legend's names where the full one does not fit its line.
+DASHBOARD_SITE_SHORT = {'perlmutter': 'Perl'}
 # A site drawn only on some of the dashboard's plots: Google's few cores make
 # flat lines on the core plots, while its efficiency is meaningful (Torre,
 # 2026-10-27). A site absent here is drawn on all three.
@@ -400,6 +404,8 @@ def _dashboard_site(row):
         return 'perlmutter'
     if row[1] == 'UM_GREX_PanDA_1':
         return 'grex'
+    if row[1].startswith('JLAB_PanDA_'):
+        return 'jlab'
     if row[1].startswith('BNL_ePIC_GOOGLE'):
         return 'google'
     return None
@@ -420,7 +426,7 @@ def current_product():
 
 
 def dashboard_data(value, current):
-    """Global averages and three site histories over the same ended-job sample."""
+    """Global averages and the site histories over the same ended-job sample."""
     now = datetime.now(timezone.utc)
     today = now.date()
     through = datetime.fromisoformat(value['through']) if value.get('through') else now
@@ -431,7 +437,8 @@ def dashboard_data(value, current):
         if START <= day <= today:
             grouped[str(day.replace(day=1))].append(row)
     months = []
-    sites = [{'id': sid, 'label': label, 'color': color, 'months': [],
+    sites = [{'id': sid, 'label': label, 'short': DASHBOARD_SITE_SHORT.get(sid, label),
+              'color': color, 'months': [],
               'metrics': list(DASHBOARD_SITE_METRICS.get(sid, ()))}
              for sid, label, color in DASHBOARD_SITES]
     month = START
