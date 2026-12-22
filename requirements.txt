@@ -61,7 +61,7 @@ rucio-clients
 # MCP (official Python SDK) — explicit dep; provides FastMCP and pulls in Starlette.
 mcp>=1.26.0,<2
 # Embedded collaboration uses this reviewed package revision, installed non-editable.
-teamcomms-ai @ git+https://github.com/wenaus/teamcomms-ai.git@6e623b050133269e77e5f527f99373f24e59b2c3
+teamcomms-ai @ git+https://github.com/wenaus/teamcomms-ai.git@63dee5e0b8ba42d9e483e56168eb63023d2ecf69
 wrangle-ai @ git+https://github.com/BNLNPPS/wrangle-ai.git@55d4def263187a9cab5d07b2f6a706dd9a4cd357
 httpx>=0.28,<1
 # Brotli comes in through weasyprint (fonttools[woff]); with it installed urllib3
