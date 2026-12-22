@@ -15,7 +15,10 @@ MCPRequestGuard wraps the MCP Starlette app and enforces:
 - /health returns {"status": "ok"} with no auth, for the watchdog
 - GET on the endpoint root returns the setup page for people and their
   assistants (how to connect on this face, and the external page for
-  those outside BNL); every other non-POST is 405 — no server-pushed SSE
+  those outside BNL); every other non-POST is 405, and so is a GET that
+  accepts text/event-stream: there is no server-pushed SSE, and an MCP
+  client that is answered 200 there takes the page for a stream that
+  dropped and asks again every second for as long as its session is open
 - Authorization: Bearer <settings.MCP_BEARER_TOKEN> on every non-health
   request (401 missing, 403 wrong, 503 not configured), OR the proxied
   identity: a request from the localhost hop (the swf-remote SSH tunnel,
@@ -149,7 +152,8 @@ class MCPRequestGuard:
 
         scope = self._normalize_mcp_path(scope)
         method = scope.get("method", "").upper()
-        if method == "GET" and scope.get("path", "/") in ("", "/"):
+        wants_stream = "text/event-stream" in self._headers(scope).get("accept", "").lower()
+        if method == "GET" and not wants_stream and scope.get("path", "/") in ("", "/"):
             await _send_setup_page(send)
             return
         if method != "POST":

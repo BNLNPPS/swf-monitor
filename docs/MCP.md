@@ -70,6 +70,11 @@ without OAuth and a fresh transport-lifecycle validation.
 - `starlette>=1.2.1` is pinned to clear CVE-2026-48710. The request guard also
   avoids the affected `request.url` path decision pattern: it checks the raw
   ASGI path and bearer token.
+- A GET that accepts `text/event-stream` is answered 405 at every address of the
+  endpoint, swf-remote's `/prod/mcp/` included; other GETs show the setup page.
+  405 is how the MCP transport says that no stream is offered. Claude Code takes
+  a 200 with any other body for a stream that dropped, and asks again every
+  second for as long as its session is open.
 - Long-lived GET/SSE streaming is not used on swf-testbed. If it becomes needed,
   implement it deliberately with a lifespan-managed
   `StreamableHTTPSessionManager`.
