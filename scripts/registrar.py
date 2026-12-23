@@ -38,11 +38,11 @@ Django-bootstrap standalone script — also usable by hand::
         [--hours 48] [--limit N] [--dry-run]
 
 The last stdout line is a JSON summary; progress and errors go to stderr.
-Credentials: the catalog by a token from the PanDA server, the eicprod
-proxy as fallback; the storage check by a storage token where the door
-takes one, else the proxy, else none (swf_epicprod.jlab_auth).
+Credentials: the catalog by a token from the PanDA server; the storage
+check by a storage token where the door takes one, else none
+(swf_epicprod.jlab_auth).
 
-Exit codes: 0 ok · 5 no token and no usable proxy · 6 Rucio unreachable.
+Exit codes: 0 ok · 6 no token, or Rucio unreachable.
 """
 import argparse
 import importlib.util
@@ -65,7 +65,7 @@ from monitor_app.models import EpicProdJob  # noqa: E402
 from monitor_app.panda.constants import PANDA_SCHEMA  # noqa: E402
 
 # The credential and the client are the EVGEN registration doer's, so the
-# two writers into the JLab catalog cannot drift on identity, proxy renewal
+# two writers into the JLab catalog cannot drift on identity, sign-in
 # or account checking. Imported rather than copied for that reason.
 _spec = importlib.util.spec_from_file_location(
     'register_evgen_rucio', os.path.join(THIS_DIR, 'register-evgen-rucio.py'))
@@ -73,7 +73,7 @@ _evgen = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_evgen)
 
 RUCIO_SCOPE = _evgen.RUCIO_SCOPE
-EXIT_PROXY, EXIT_RUCIO = 5, 6
+EXIT_RUCIO = 6
 # One attempt an hour, and a DID that has refused eight times is a case for
 # a person rather than a ninth attempt.
 RETRY_INTERVAL_S = int(os.environ.get('REGISTRAR_RETRY_INTERVAL_S', 3600))
@@ -224,7 +224,7 @@ class StorageProbeFailed(Exception):
     """The storage could not say whether the file is there."""
 
 
-def stored_file(pfn, proxy):
+def stored_file(pfn):
     """(bytes, adler32) of the file at a PFN, or None when the storage
     answers that it is not there. Raises StorageProbeFailed when the
     storage does not answer either way: a failed probe is not an absent
@@ -235,9 +235,9 @@ def stored_file(pfn, proxy):
     """
     from swf_epicprod.jlab_auth import door_access
     door, _, path = pfn.partition('//')[2].partition('/')
-    # A storage token where the door takes one, else the proxy, else none
+    # A storage token where the door takes one, else no credential
     # (BNL-XRD's read door reads without a credential).
-    door_url, env, _how = door_access(f"{pfn.split('//')[0]}//{door}", f'/{path}', proxy=proxy)
+    door_url, env, _how = door_access(f"{pfn.split('//')[0]}//{door}", f'/{path}')
     try:
         stat = subprocess.run(['xrdfs', door_url, 'stat', f'/{path}'],
                               capture_output=True, text=True, timeout=120, env=env)
@@ -268,7 +268,7 @@ def stored_file(pfn, proxy):
         raise StorageProbeFailed(f'{type(e).__name__}: {e}') from e
 
 
-def complete(client, rse, did, events, proxy, dry_run=False):
+def complete(client, rse, did, events, dry_run=False):
     """Register one pending DID. Returns (outcome, reason)."""
     dataset = did.rsplit('/', 1)[0]
     if len(did) > DID_NAME_MAX:
@@ -284,7 +284,7 @@ def complete(client, rse, did, events, proxy, dry_run=False):
         return 'deferred', f'catalog unreachable (RSE protocols): {e}'
     pfn = f'{prefix.rstrip("/")}/{did.lstrip("/")}'
     try:
-        found = stored_file(pfn, proxy)
+        found = stored_file(pfn)
     except StorageProbeFailed as e:
         return 'deferred', f'storage probe failed, presence unknown: {e}'
     if found is None:
@@ -387,16 +387,12 @@ def main():
         print(json.dumps(summary))
         return 0
 
-    # The proxy is the fallback: the catalog takes a token from the PanDA
-    # server, and the storage check a storage token or no credential.
-    proxy, summary['proxy'] = _evgen.resolve_proxy_or_none()
     try:
-        client = _evgen.rucio_client(proxy)
+        client = _evgen.rucio_client()
     except _evgen.DoerError as e:
         summary['error'] = str(e)
         print(json.dumps(summary))
-        return EXIT_PROXY if proxy is None else EXIT_RUCIO
-    summary['catalog_auth'] = client.jlab_auth
+        return EXIT_RUCIO
 
     # One pass is bounded in time (the agent's timeout is the ceiling) and
     # in consecutive catalog failures: a catalog that answers nothing is
@@ -426,7 +422,7 @@ def main():
                 continue
             try:
                 outcome, reason = complete(
-                    client, args.rse, did, _events_for(report, did), proxy,
+                    client, args.rse, did, _events_for(report, did),
                     dry_run=args.dry_run)
             except Exception as e:                            # noqa: BLE001
                 outcome, reason = 'deferred', f'{type(e).__name__}: {e}'

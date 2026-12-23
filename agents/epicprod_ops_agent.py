@@ -170,7 +170,7 @@ SUBMIT_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "submit-pro
 SUBMIT_TIMEOUT = int(os.environ.get("EPICPROD_SUBMIT_TIMEOUT", "300"))
 
 # Client-API EVGEN submission doer (sidelines prun): assembles the sandbox
-# (manifest + env + dispatcher + JLab proxy) and submits noInput+noOutput.
+# (manifest + env + dispatcher + payload) and submits noInput+noOutput.
 SUBMIT_EVGEN_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "submit-evgen-task.py"
 SUBMIT_EVGEN_TIMEOUT = int(os.environ.get("EPICPROD_SUBMIT_EVGEN_TIMEOUT", "300"))
 PANDA_TASK_OPERATION_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "panda-task-operation.py"
@@ -708,13 +708,13 @@ class EpicProdOpsAgent(BaseAgent):
         """Submit one PCS ProdTask to PanDA via the client-API EVGEN doer.
 
         The doer fetches the EVGEN spec from PCS, assembles the sandbox
-        (manifest + env + dispatcher + JLab proxy), and submits noInput+noOutput
+        (manifest + env + dispatcher + payload), and submits noInput+noOutput
         with the cached production token; the payload stages its EVGEN input and
         self-registers RECO to JLab Rucio. Outcome lands on the ProdTask
         (panda_task_id + status) via record-submission, and every outcome emits
         the same SSE events as the prun path, so the compose page is unchanged
-        and never left polling. The JLab proxy + monitor URL/token travel in the
-        agent's environment (SWF_MONITOR_URL, SWFMON_TOKEN, EVGEN_X509_PROXY)."""
+        and never left polling. The monitor URL and token travel in the
+        agent's environment (SWF_MONITOR_URL, SWFMON_TOKEN)."""
         task_name = m["task_name"]
         cmd = [sys.executable, str(SUBMIT_EVGEN_SCRIPT), "--task-name", str(task_name)]
         if m.get("panda_tasks_id"):
@@ -1942,8 +1942,8 @@ class EpicProdOpsAgent(BaseAgent):
 
     def _do_credential_expiry_check(self, m):
         """Nightly credential-expiry check (catalog_sync chain step): runs
-        the swf_epicprod checker over the PanDA OIDC token and the two x509
-        proxies. A credential expired, missing, or unverifiable raises the
+        the swf_epicprod checker over the PanDA OIDC token, the BNL Rucio
+        proxy and the JLab token. A credential expired, missing, or unverifiable raises the
         record to the live stream — automation that dies with a credential
         must not die silently. A credential merely inside the warning
         window does not: the credential proposer's ping carries that date
@@ -1966,11 +1966,9 @@ class EpicProdOpsAgent(BaseAgent):
             pass
         creds = summary.get('credentials', [])
         # The days map is what the front's credential gate reads: the
-        # credentials that expire and count, without the token and a
-        # superseded proxy, whose days stay on the record apart.
-        from swf_epicprod.credential_check import gate_days, superseded_days
+        # credentials that expire, without the JLab token.
+        from swf_epicprod.credential_check import gate_days
         days = gate_days(creds)
-        superseded = superseded_days(creds)
         reason = '; '.join(
             f"{c['credential']}: {c['status']}"
             + (f" ({c['days_left']}d left)" if 'days_left' in c else '')
@@ -1978,25 +1976,24 @@ class EpicProdOpsAgent(BaseAgent):
         if p.returncode == 0:
             self._log_action('credential_expiry_check', t0,
                              username=str(m.get('created_by') or ''),
-                             days_left=days, superseded=superseded)
+                             days_left=days)
         elif p.returncode == 3:
             # An expiry inside the window is the ping's to carry; only a
             # credential the check cannot vouch for at all stays live.
             unvouched = [c for c in creds
-                         if c.get('status') not in ('ok', 'expiring', 'superseded',
-                                                    'unavailable')]
+                         if c.get('status') not in ('ok', 'expiring')]
             self._log_action('credential_expiry_check', t0, outcome='warning',
                              reason=reason or 'credential inside warning window',
                              username=str(m.get('created_by') or ''),
                              sublevel='high' if unvouched else 'low',
                              live_default=bool(unvouched),
-                             level=logging.WARNING, days_left=days, superseded=superseded)
+                             level=logging.WARNING, days_left=days)
         else:
             self._log_action('credential_expiry_check', t0, outcome='error',
                              reason=reason or self._derive_reason(p),
                              username=str(m.get('created_by') or ''),
                              sublevel='high', live_default=True,
-                             level=logging.ERROR, days_left=days, superseded=superseded)
+                             level=logging.ERROR, days_left=days)
 
     def _handle_dataset_definitions_sweep(self, m):
         """The definitions sweep on demand, off the receiver thread: the PC

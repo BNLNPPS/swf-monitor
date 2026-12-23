@@ -61,7 +61,7 @@ class ProductionDispatcher(unittest.TestCase):
             spec = {'csvBase': 'whole-sample', 'csvRows': ['input,hepmc3.tree.root,10000,0000'],
                     'env': {}, 'workerProxy': True, 'nEventsPerWorker': 250}
             with patch.object(submitter, '_reporting_env', return_value={}):
-                work = Path(submitter._assemble_sandbox(spec, str(proxy), str(root / 'work'),
+                work = Path(submitter._assemble_sandbox(spec, str(root / 'work'),
                                                         payload_dir=str(payload)))
             sandbox = work / 'sandbox'
             self.assertIn('X509_USER_PROXY=worker-proxy',

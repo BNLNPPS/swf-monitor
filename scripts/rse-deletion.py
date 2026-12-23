@@ -6,8 +6,7 @@ active.
 
 Logic in ``swf_epicprod/rse_deletion.py``; design in swf-epicprod
 ``docs/STORAGE.md`` (Removing datasets from an RSE). The catalog is JLab
-Rucio as ``eicprod`` by a PanDA-server token, else the proxy in
-EVGEN_X509_PROXY; task state is the storage pass's reading of PCS and
+Rucio as ``eicprod`` by a PanDA-server token; task state is the storage pass's reading of PCS and
 PanDA. Django-bootstrap standalone script.
 
 Prints JSON lines on stdout, each flushed as written: for a removal, one
@@ -58,7 +57,7 @@ def main():
 
     try:
         rse_deletion.validate(args.rse, args.pattern)
-        client = rucio_client(proxy=os.environ.get('EVGEN_X509_PROXY'), timeout=60)
+        client = rucio_client(timeout=60)
         auth = getattr(client, 'jlab_auth', '')
         if args.phase == 'preview':
             out = rse_deletion.plan(client, args.rse, args.pattern, _task_states)

@@ -16,12 +16,7 @@ existing datasets, replicas, and attachments are kept and counted.
 
 Credential: tokens from the PanDA server (swf_epicprod.jlab_auth): a storage
 token scoped to the directory being registered for the door, and a rucio
-token for the catalog. The JLab ``eicprod`` x509 proxy is the fallback for
-both while it lasts (it cannot be renewed past 2026-10-28).
-``EVGEN_X509_PROXY`` names the agent's private copy (mode 0600; the same
-file the submission doer ships in the sandbox). ``EVGEN_X509_PROXY_SOURCE``,
-when set, names the renewal source — the production team's proxy drop — and
-a source proxy that outlives the private copy is copied over it before use.
+token for the catalog.
 
 No silent failures: a file whose checksum the door does not return makes the
 run incomplete and nothing is registered (exit 4); a dataset whose Rucio file
@@ -36,10 +31,9 @@ Usage::
     register-evgen-rucio.py --path ... --events-only  # count events, record on the DIDs
 
 Exit codes: 0 ok · 2 bad path · 3 listing failed or empty · 4 checksum
-incomplete · 5 proxy unusable · 6 Rucio error · 7 verification mismatch.
+incomplete · 6 Rucio error · 7 verification mismatch.
 """
 import argparse
-import calendar
 import json
 import os
 import re
@@ -71,7 +65,7 @@ EVENTS_WORKERS = int(os.environ.get('EVGEN_EVENTS_WORKERS', '4'))
 EVENTS_TIMEOUT = int(os.environ.get('EVGEN_EVENTS_TIMEOUT', '120'))   # per file
 EVENTS_TREE = os.environ.get('EVGEN_EVENTS_TREE', 'hepmc3_tree')
 
-EXIT_BAD_PATH, EXIT_LISTING, EXIT_CHECKSUM, EXIT_PROXY, EXIT_RUCIO, EXIT_VERIFY = 2, 3, 4, 5, 6, 7
+EXIT_BAD_PATH, EXIT_LISTING, EXIT_CHECKSUM, EXIT_RUCIO, EXIT_VERIFY = 2, 3, 4, 6, 7
 EXIT_EVENTS = 8
 
 
@@ -85,77 +79,36 @@ class DoerError(Exception):
         self.code = code
 
 
-# -- credential ---------------------------------------------------------------
-
-def _x509_not_after(path):
-    """Expiry epoch of a proxy file via openssl (the credential checker's
-    method)."""
-    out = subprocess.run(['openssl', 'x509', '-enddate', '-noout', '-in', path],
-                         capture_output=True, text=True, timeout=15)
-    if out.returncode != 0:
-        raise RuntimeError((out.stderr or out.stdout).strip())
-    not_after = out.stdout.strip().split('=', 1)[1]
-    return float(calendar.timegm(time.strptime(not_after, '%b %d %H:%M:%S %Y %Z')))
-
-
-def resolve_proxy():
-    """The proxy to use: the private copy, refreshed from the renewal source
-    when the source outlives it. Returns (path, summary)."""
-    home = os.environ.get('EVGEN_X509_PROXY', '')
-    source = os.environ.get('EVGEN_X509_PROXY_SOURCE', '')
-    if not home:
-        raise DoerError(EXIT_PROXY, 'EVGEN_X509_PROXY is not set')
-    home_exp = None
-    if os.path.exists(home):
-        try:
-            home_exp = _x509_not_after(home)
-        except Exception as e:  # noqa: BLE001
-            _log(f'WARNING: private proxy {home} unreadable: {e}')
-    refreshed = False
-    if source:
-        try:
-            src_exp = _x509_not_after(source)
-        except Exception as e:  # noqa: BLE001
-            # The source is a convenience for renewal, not the credential of
-            # record: report and carry on with the private copy.
-            _log(f'WARNING: proxy source {source} unusable: {e}')
-        else:
-            if src_exp > time.time() and (home_exp is None or src_exp > home_exp + 60):
-                data = open(source, 'rb').read()
-                # Written in place: the credential directory is not writable
-                # by the agent, the file is.
-                fd = os.open(home, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-                try:
-                    os.write(fd, data)
-                finally:
-                    os.close(fd)
-                os.chmod(home, 0o600)
-                _log(f'proxy refreshed from {source} '
-                     f'(expires {time.strftime("%Y-%m-%d", time.gmtime(src_exp))})')
-                home_exp = src_exp
-                refreshed = True
-    if home_exp is None:
-        raise DoerError(EXIT_PROXY, f'no usable proxy at {home}')
-    days_left = (home_exp - time.time()) / 86400.0
-    if days_left <= 0:
-        raise DoerError(EXIT_PROXY, f'proxy {home} expired '
-                        f'{time.strftime("%Y-%m-%d", time.gmtime(home_exp))}')
-    return home, {'path': home, 'days_left': round(days_left, 1),
-                  'refreshed_from_source': refreshed}
-
-
 # -- door ---------------------------------------------------------------------
 
-def door_credential(scope, proxy):
+def door_credential(scope):
     """(door URL, environment, how) for xrootd work under the door path
-    ``scope``: a storage token for that path, else the proxy
+    ``scope``: a storage token for that path
     (swf_epicprod.jlab_auth.door_access). The token is cached for the run."""
     from swf_epicprod.jlab_auth import door_access
-    return door_access(XRD_DOOR, scope, proxy=proxy)
+    return door_access(XRD_DOOR, scope)
 
 
-def _xrdfs(args, scope, proxy, timeout):
-    door, env, _how = door_credential(scope, proxy)
+def use_door_credential(scope):
+    """Put the door's credential for ``scope`` in this process's environment,
+    for uproot's xrootd client, which reads it there. The environment takes
+    exactly the door's: the token over the root:// PFN as it is (uproot knows
+    no roots://; the client turns on TLS for the token). A proxy left beside
+    the token breaks the client's TLS (the robot's copy is group-readable), so
+    the robot proxy stays the PanDA sign-in under its own name."""
+    _door, env, how = door_credential(scope)
+    if os.environ.get('X509_USER_PROXY'):
+        os.environ.setdefault('EPICPROD_PANDA_LOGIN_PROXY', os.environ['X509_USER_PROXY'])
+    for key in ('XrdSecPROTOCOL', 'BEARER_TOKEN', 'X509_USER_PROXY', 'X509_CERT_DIR'):
+        if env.get(key):
+            os.environ[key] = env[key]
+        else:
+            os.environ.pop(key, None)
+    _log(f'door credential: {how}')
+
+
+def _xrdfs(args, scope, timeout):
+    door, env, _how = door_credential(scope)
     return subprocess.run(['xrdfs', door] + args, capture_output=True,
                           text=True, timeout=timeout, env=env)
 
@@ -169,14 +122,14 @@ EVGEN_SUFFIX = '.hepmc3.tree.root'
 OBSOLETE_DIR = 'obsolete'
 
 
-def list_files(evgen_path, proxy):
+def list_files(evgen_path):
     """Every EVGEN file under the path on the door: [(door_path, bytes)],
     and the files left out: NFS silly-rename remnants (``.nfs*``), files
     that are not ``.hepmc3.tree.root``, and files under a directory named
     ``obsolete``, each counted."""
     door_path = XRD_BASE + evgen_path
     try:
-        p = _xrdfs(['ls', '-l', '-R', door_path], door_path, proxy, LISTING_TIMEOUT)
+        p = _xrdfs(['ls', '-l', '-R', door_path], door_path, LISTING_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise DoerError(EXIT_LISTING, f'listing timed out after {LISTING_TIMEOUT}s')
     if p.returncode != 0:
@@ -211,12 +164,12 @@ def list_files(evgen_path, proxy):
     return files, skipped, other, obsolete
 
 
-def checksums(files, proxy, scope):
+def checksums(files, scope):
     """adler32 per file from the door, under the door path ``scope``;
     returns ({path: adler32}, [(path, why)])."""
     def one(path):
         try:
-            p = _xrdfs(['query', 'checksum', path], scope, proxy, CHECKSUM_TIMEOUT)
+            p = _xrdfs(['query', 'checksum', path], scope, CHECKSUM_TIMEOUT)
         except subprocess.TimeoutExpired:
             return path, None, f'timed out after {CHECKSUM_TIMEOUT}s'
         parts = (p.stdout or '').split()
@@ -255,63 +208,38 @@ def plan_datasets(files, adlers):
     return dict(sorted(datasets.items()))
 
 
-def rucio_client(proxy):
-    """The Rucio client as the production account: by a token from the
-    PanDA server, else by the proxy (swf_epicprod.jlab_auth); refuses a
-    credential that maps to any other account. ``proxy`` may be None once
-    the proxy is gone; the token is then the only credential."""
+def rucio_client():
+    """The Rucio client as the production account, by a token from the
+    PanDA server (swf_epicprod.jlab_auth); refuses a token that maps to
+    any other account."""
     from rucio.common.exception import RucioException
     from swf_epicprod.jlab_auth import rucio_client as jlab_rucio_client
     try:
-        client = jlab_rucio_client(account=RUCIO_ACCOUNT, host=RUCIO_HOST, proxy=proxy)
+        client = jlab_rucio_client(account=RUCIO_ACCOUNT, host=RUCIO_HOST)
         who = client.whoami()
     except (RucioException, RuntimeError) as e:
         raise DoerError(EXIT_RUCIO, f'Rucio auth failed: {e}')
     if who.get('account') != RUCIO_ACCOUNT:
-        raise DoerError(EXIT_RUCIO, f'{client.jlab_auth} maps to account '
+        raise DoerError(EXIT_RUCIO, 'the token maps to account '
                         f'{who.get("account")!r}, not {RUCIO_ACCOUNT!r}')
-    _log(f'JLab Rucio as {RUCIO_ACCOUNT} by {client.jlab_auth}')
+    _log(f'JLab Rucio as {RUCIO_ACCOUNT} by token')
     return client
 
 
-def resolve_proxy_or_none():
-    """resolve_proxy's (path, summary), or (None, {'error': reason}) when
-    there is no usable proxy: for passes whose catalog work a token does
-    alone, the proxy is only the fallback."""
-    try:
-        return resolve_proxy()
-    except DoerError as e:
-        return None, {'error': str(e)}
-
-
-def count_events(datasets, proxy, scope, write=True):
+def count_events(datasets, scope, write=True):
     """Event count per file, read through the door as the entry count of
     the HepMC3 tree (the tree header carries it; no event bytes move), then
     recorded as Rucio's ``events`` attribute on each file DID and, once
     every file of a dataset is counted, on the dataset. Returns one record
     per dataset; a file that cannot be counted is reported by name and
     leaves its dataset's total unset — never a partial total presented as
-    the whole. ``write=False`` counts and reports without touching Rucio.
-    uproot's xrootd client reads the door's credential for ``scope`` from
-    this process's environment, which takes exactly the door's: the token
-    over the root:// PFN as it is (uproot knows no roots://; the client
-    turns on TLS for the token), else the proxy. A proxy left beside the
-    token breaks the client's TLS (the robot's copy is group-readable), so
-    the robot proxy stays the PanDA sign-in under its own name."""
+    the whole. ``write=False`` counts and reports without touching Rucio."""
     import uproot
     from concurrent.futures import TimeoutError as FutureTimeout
     from rucio.common.exception import RucioException
 
-    client = rucio_client(proxy) if write else None
-    _door, env, how = door_credential(scope, proxy)
-    if os.environ.get('X509_USER_PROXY'):
-        os.environ.setdefault('EPICPROD_PANDA_LOGIN_PROXY', os.environ['X509_USER_PROXY'])
-    for key in ('XrdSecPROTOCOL', 'BEARER_TOKEN', 'X509_USER_PROXY', 'X509_CERT_DIR'):
-        if env.get(key):
-            os.environ[key] = env[key]
-        else:
-            os.environ.pop(key, None)
-    _log(f'door credential: {how}')
+    client = rucio_client() if write else None
+    use_door_credential(scope)
 
     class _NoWrite:
         def set_metadata(self, *_args, **_kwargs):
@@ -380,11 +308,11 @@ def count_events(datasets, proxy, scope, write=True):
     return result
 
 
-def register(datasets, proxy):
+def register(datasets):
     from rucio.common.exception import (DataIdentifierAlreadyExists,
                                         DuplicateContent, FileAlreadyExists,
                                         RucioException)
-    client = rucio_client(proxy)
+    client = rucio_client()
 
     result = []
     for ds_name, entries in datasets.items():
@@ -472,14 +400,11 @@ def main(argv):
         if not PATH_OK.match(evgen_path) or '..' in evgen_path or '//' in evgen_path \
                 or len([s for s in evgen_path.split('/') if s]) < 3:
             raise DoerError(EXIT_BAD_PATH, f'not an EVGEN path: {evgen_path!r}')
-        proxy, summary['proxy'] = resolve_proxy_or_none()
-        _log(f'proxy {proxy}: {summary["proxy"]["days_left"]} days left' if proxy
-             else f'no proxy ({summary["proxy"]["error"]}): tokens only')
         scope = XRD_BASE + evgen_path
-        summary['door_credential'] = door_credential(scope, proxy)[2]
+        summary['door_credential'] = door_credential(scope)[2]
         _log(f'door credential: {summary["door_credential"]}')
 
-        files, skipped, other, obsolete = list_files(evgen_path, proxy)
+        files, skipped, other, obsolete = list_files(evgen_path)
         summary.update(files=len(files), bytes=sum(s for _, s in files),
                        skipped=len(skipped), not_evgen=len(other), obsolete=len(obsolete))
         _log(f'{len(files)} files, {summary["bytes"]} bytes under {XRD_BASE}{evgen_path}'
@@ -491,7 +416,7 @@ def main(argv):
             # The registration's second step: counts recorded on the DIDs
             # the first step registered. Checksums are not needed here.
             datasets = plan_datasets(files, defaultdict(str))
-            summary['datasets'] = count_events(datasets, proxy, scope,
+            summary['datasets'] = count_events(datasets, scope,
                                                write=not args.dry_run)
             failed_files = sum(len(d['failed']) for d in summary['datasets'])
             summary['events'] = (sum(d['events'] for d in summary['datasets'])
@@ -505,7 +430,7 @@ def main(argv):
             print(json.dumps(summary), flush=True)
             return 0
 
-        adlers, failed = checksums(files, proxy, scope)
+        adlers, failed = checksums(files, scope)
         if failed:
             summary['checksum_failed'] = [{'file': f, 'reason': why} for f, why in failed[:20]]
             for f, why in failed[:20]:
@@ -523,7 +448,7 @@ def main(argv):
                 _log(f'  would register {d["did"]}: {d["files"]} files, {d["bytes"]} bytes')
             summary['ok'] = True
         else:
-            summary['datasets'] = register(datasets, proxy)
+            summary['datasets'] = register(datasets)
             summary['ok'] = True
     except DoerError as e:
         summary['error'] = str(e)

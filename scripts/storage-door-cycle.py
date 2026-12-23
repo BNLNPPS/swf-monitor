@@ -36,16 +36,11 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'swf_monitor_project.settings')
 import django  # noqa: E402
 django.setup()
 
-# The probe writes as production writes: at a door that takes no token,
-# with the registrar's proxy (EVGEN_X509_PROXY), which the cycle hands to
-# the door's command alone (storage_doors -> jlab_auth.door_access). On
-# 2026-09-22 the cycle used longproxy-for-rucio, which is group-readable,
-# and xrootd refuses a credential with excessive access rights — the write
-# fell back to no credential and BNL-XRD answered "permission denied",
-# which read as a door that was down while it was taking production's
-# bytes. X509_USER_PROXY stays the robot proxy: it signs in to the PanDA
-# server for the tokens, which the eicprod proxy cannot do (when the cycle
-# put that proxy there and it expired on 2026-10-28, no cycle got a token).
+# The probe writes as production writes: with a storage token for the
+# door's path, in the door command's environment alone (storage_doors ->
+# jlab_auth.door_access), and with no credential at a door that takes no
+# token. X509_USER_PROXY is the robot proxy: it signs in to the PanDA server
+# for the tokens and is never presented to a door.
 
 from monitor_app.panda.storage_doors import PROGRESS_PREFIX, run_cycle  # noqa: E402
 

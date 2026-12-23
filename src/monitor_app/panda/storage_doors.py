@@ -166,13 +166,11 @@ def settings():
 
 def catalog_client(cfg):
     """The catalog, read as the production account by a token from the
-    PanDA server, else through the proxy the ops agent holds
-    (swf_epicprod.jlab_auth). Raises when neither works: a cycle that
+    PanDA server (swf_epicprod.jlab_auth). Raises without one: a cycle that
     cannot read the catalog has no doors to probe and says so."""
     from swf_epicprod.jlab_auth import rucio_client
     base = str(cfg['catalog_url'])
-    return rucio_client(account=str(cfg['account']), host=base,
-                        proxy=os.environ.get('EVGEN_X509_PROXY') or None, timeout=30)
+    return rucio_client(account=str(cfg['account']), host=base, timeout=30)
 
 
 def catalog_doors(cfg):
@@ -308,15 +306,14 @@ def run_cycle(*, dry_run=False, created_by='storage-doors', force=False,
             continue
         path = canary_doors.probe_path(door['prefix'], cfg['probe_prefix'],
                                        cfg['probe_name'])
-        # The door's credential as production now writes: a storage token
-        # where the door takes one (over TLS), else the registrar's proxy,
-        # in the door command's environment only (swf_epicprod.jlab_auth).
+        # The door's credential as production writes: a storage token where
+        # the door takes one (over TLS), else none, in the door command's
+        # environment only (swf_epicprod.jlab_auth).
         from swf_epicprod.jlab_auth import door_access
         report('credential', rse=rse, door=door['door'], path=path)
         url, env, how = door_access(
             door['door'], canary_doors.server_path(path),
-            verbs=('storage.create', 'storage.modify', 'storage.read'),
-            proxy=os.environ.get('EVGEN_X509_PROXY') or None)
+            verbs=('storage.create', 'storage.modify', 'storage.read'))
 
         def probe_command(command, timeout_s, stdin_text=None):
             phase = ('write' if os.path.basename(command[0]) == 'xrdcp'

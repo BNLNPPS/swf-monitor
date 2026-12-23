@@ -32,7 +32,7 @@ Django-bootstrap standalone script — also usable by hand::
 
 The last stdout line is a JSON summary; progress goes to stderr.
 Exit codes: 0 ok · 2 no such task or dataset · 3 refused · 4 the record
-write failed · 5 proxy unusable · 6 Rucio unreachable · 7 detach not verified.
+write failed · 6 Rucio unreachable · 7 detach not verified.
 """
 import argparse
 import importlib.util
@@ -62,7 +62,7 @@ _cv = importlib.util.module_from_spec(_spec_cv)
 _spec_cv.loader.exec_module(_cv)
 
 RUCIO_SCOPE = _evgen.RUCIO_SCOPE
-EXIT_NOT_FOUND, EXIT_REFUSED, EXIT_RECORD, EXIT_PROXY, EXIT_RUCIO, EXIT_VERIFY = 2, 3, 4, 5, 6, 7
+EXIT_NOT_FOUND, EXIT_REFUSED, EXIT_RECORD, EXIT_RUCIO, EXIT_VERIFY = 2, 3, 4, 6, 7
 DETACH_BATCH = 100
 
 
@@ -140,11 +140,8 @@ def main():
         return 0
 
     if plan['detach']:
-        # The detach is catalog work a token does alone; the proxy is only
-        # the fallback.
-        proxy, summary['proxy'] = _evgen.resolve_proxy_or_none()
         try:
-            client = _evgen.rucio_client(proxy)
+            client = _evgen.rucio_client()
         except _evgen.DoerError as e:
             summary['error'] = e.msg if hasattr(e, 'msg') else str(e)
             print(json.dumps(summary))

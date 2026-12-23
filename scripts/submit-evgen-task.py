@@ -19,8 +19,10 @@ Flow:
      exist (swf-epicprod docs/RUCIO_REGISTRATION_CONTRACT.md § 2); the
      created DIDs go on the submission record.
   3. Assemble the submission sandbox (the one-row-per-job CSV manifest, the
-     ``environment-*.sh`` the payload sources, the in-job dispatcher, and the
-     JLab x509 proxy the payload uses to register output).
+     ``environment-*.sh`` the payload sources, the in-job dispatcher and the
+     payload). It carries no credential: the job writes and registers with
+     tokens from the PanDA server (swf-epicprod docs/EPICPROD_PAYLOAD.md,
+     items 22 and 31).
   4. Run the submission kernel (scripts/evgen_panda_submit.py) in a shell that
      has sourced the panda-client environment, reusing the cached OIDC token
      (never deleting it, which would force an interactive device flow).
@@ -35,7 +37,7 @@ codes match submit-prod-task.py so the agent handler treats both doers alike:
 datasets not created (nothing submitted), other non-zero failure.
 
 Standalone:
-    python scripts/submit-evgen-task.py --task-name <ProdTask.name> --proxy <x509>
+    python scripts/submit-evgen-task.py --task-name <ProdTask.name>
 """
 import argparse
 import json
@@ -69,36 +71,7 @@ PAYLOAD_SOURCE_MIRROR = os.environ.get(
 PAYLOAD_REF_RE = re.compile(r"^(pr:\d{1,7}|(?:[A-Za-z0-9][A-Za-z0-9-]{0,38}:)?[A-Za-z0-9][A-Za-z0-9_./-]{0,199})$")
 PAYLOAD_SWITCH_RE = re.compile(r"^EPICPROD_SWITCH_[A-Z0-9_]{1,60}=[A-Za-z0-9_.,:/+=-]{0,200}$")
 TOKEN_SANDBOX_NAME = "bearer-token"
-# The panda canary credential's stand-in for the eicprod proxy: an expired
-# self-signed certificate. JLab's read door ignores a client certificate,
-# so the input still streams; nothing that checks a credential takes it,
-# so a write or a registration goes through a token or fails. That is the
-# job production runs after 2026-10-28, with the eicprod proxy expired.
-EXPIRED_CERT_NAME = "expired-placeholder-proxy"
 
-
-def _expired_placeholder(path):
-    """Write an expired self-signed certificate and its key to ``path``
-    (mode 0600; xrootd refuses wider)."""
-    import datetime as dt
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.x509.oid import NameOID
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "epicprod canary expired placeholder")])
-    now = dt.datetime.now(dt.timezone.utc)
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
-            .public_key(key.public_key()).serial_number(x509.random_serial_number())
-            .not_valid_before(now - dt.timedelta(days=30))
-            .not_valid_after(now - dt.timedelta(days=1))
-            .sign(key, hashes.SHA256()))
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "wb") as f:
-        f.write(cert.public_bytes(serialization.Encoding.PEM))
-        f.write(key.private_bytes(serialization.Encoding.PEM,
-                                  serialization.PrivateFormat.TraditionalOpenSSL,
-                                  serialization.NoEncryption()))
 
 # The submission kernel + the in-job dispatcher live beside this doer.
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -298,18 +271,15 @@ def _payload_from_ref(ref, dest):
     return payload_dir, commit
 
 
-def _assemble_sandbox(spec, proxy_path, root, payload_dir=None, token_path=None,
-                      ship_proxy=True):
+def _assemble_sandbox(spec, root, payload_dir=None, token_path=None):
     """Build the submission dir: spec.json + a sandbox/ holding the worker-facing
-    files (manifest, env, dispatcher, proxy). Returns the submission dir path.
+    files (manifest, env, dispatcher, payload). Returns the submission dir path.
 
     The kernel and spec live OUTSIDE sandbox/ so they are not shipped to the
-    worker; only the four worker files travel in the tarball. A developer's
+    worker; only the worker files travel in the tarball. No credential is
+    among them: the job gets its tokens from the PanDA server. A developer's
     canary ships ``payload_dir`` instead of the deployed payload, and with
-    ``token_path`` ships that token as BEARER_TOKEN_FILE and no proxy. With
-    ``ship_proxy`` false it ships an expired self-signed certificate in the
-    proxy's place (EXPIRED_CERT_NAME), so the job has only the tokens it
-    gets from the PanDA server for anything that checks a credential.
+    ``token_path`` ships that token as BEARER_TOKEN_FILE.
     """
     os.makedirs(root, exist_ok=True)
     workdir = tempfile.mkdtemp(prefix=f"{spec['csvBase']}.", dir=root)
@@ -321,9 +291,7 @@ def _assemble_sandbox(spec, proxy_path, root, payload_dir=None, token_path=None,
     with open(os.path.join(sandbox, f"{csv_base}.csv"), "w") as f:
         f.write("\n".join(spec['csvRows']) + "\n")
 
-    # environment-*.sh — the payload run.sh sources it by glob. The proxy
-    # basename rides here; run.sh reads X509_USER_PROXY back.
-    proxy_base = os.path.basename(proxy_path)
+    # environment-*.sh — the payload run.sh sources it by glob.
     env = dict(spec.get('env') or {})
     if spec.get('workerProxy'):
         env['X509_USER_PROXY'] = 'worker-proxy'
@@ -333,13 +301,6 @@ def _assemble_sandbox(spec, proxy_path, root, payload_dir=None, token_path=None,
         env['PILOT_X509_USER_PROXY'] = '${PWD}/worker-proxy'
     elif token_path:
         env['BEARER_TOKEN_FILE'] = TOKEN_SANDBOX_NAME
-    elif not ship_proxy:
-        # Not empty and not absent: an empty X509_USER_PROXY fails xrootd's
-        # login at the read door (canary 40980), and an absent one leaves
-        # the pilot's proxy to stand in for a token that did not come.
-        env['X509_USER_PROXY'] = EXPIRED_CERT_NAME
-    else:
-        env['X509_USER_PROXY'] = proxy_base
     _stage_bg_files(env, sandbox)
     # The payload runs npsim and eicrecon with the task's core count as
     # their thread count, where the image supports it (swf-epicprod
@@ -358,17 +319,13 @@ def _assemble_sandbox(spec, proxy_path, root, payload_dir=None, token_path=None,
         for k, v in env.items():
             f.write(f'export {k}={v}\n')
 
-    # In-job dispatcher (named to match spec['exec']) and the proxy.
+    # In-job dispatcher (named to match spec['exec']).
     shutil.copy(DISPATCHER_SCRIPT, os.path.join(sandbox, "evgen_job_dispatcher.py"))
-    if spec.get('workerProxy'):
-        pass  # copied from the native pilot on the worker, never uploaded
-    elif token_path:
+    # A worker proxy is copied from the native pilot on the worker, never
+    # uploaded.
+    if token_path and not spec.get('workerProxy'):
         shutil.copy(token_path, os.path.join(sandbox, TOKEN_SANDBOX_NAME))
         os.chmod(os.path.join(sandbox, TOKEN_SANDBOX_NAME), 0o600)
-    elif ship_proxy:
-        shutil.copy(proxy_path, os.path.join(sandbox, proxy_base))
-    else:
-        _expired_placeholder(os.path.join(sandbox, EXPIRED_CERT_NAME))
 
     # The epicprod payload, whole, from the frozen package unless a
     # developer's canary names another: the dispatcher runs
@@ -501,7 +458,7 @@ def _precreate_outputs(spec, args):
     scope = evgen.RUCIO_SCOPE
     rse = str((spec.get('env') or {}).get('OUT_RSE') or 'EIC-XRD')
     lifetime = _output_lifetime_s(spec, args)
-    client = evgen.rucio_client(args.proxy)
+    client = evgen.rucio_client()
     _require_fresh_bnl_namespace(spec)
     for out in outputs:
         if out.get('metadata'):
@@ -558,12 +515,6 @@ def main():
                     help="DRF token for the record-submission POST")
     ap.add_argument("--owner", default=os.environ.get("SWF_TASK_OWNER", ""),
                     help="ProdTask.created_by; sent as X-Remote-User for the owner-gated record write")
-    ap.add_argument("--proxy",
-                    default=os.environ.get("EVGEN_X509_PROXY", ""),
-                    help="JLab eicprod x509 proxy shipped in the sandbox for output "
-                         "registration (EVGEN_X509_PROXY) — the same credential the condor "
-                         "template ships. NOT X509_USER_PROXY/longproxy-for-rucio, which is "
-                         "the BNL Rucio metadata credential and would not write to JLab.")
     ap.add_argument("--auth-vo", default=DEFAULT_AUTH_VO,
                     help="PANDA_AUTH_VO for the submission (default EIC.production)")
     ap.add_argument("--pclient-setup", default=DEFAULT_PCLIENT_SETUP,
@@ -638,13 +589,11 @@ def main():
     ap.add_argument("--canary-switch", action="append", default=[],
                     help="payload canary: EPICPROD_SWITCH_<NAME>=<value> in the "
                          "job's environment; repeatable")
-    ap.add_argument("--canary-credential", choices=["x509", "token", "panda"], default="x509",
-                    help="payload canary: x509 ships the eicprod proxy (default); "
-                         "token ships no proxy and the token file of "
-                         "--canary-token-file as BEARER_TOKEN_FILE; panda ships "
-                         "an expired self-signed certificate in the proxy's place, "
-                         "so the job writes and registers only with the tokens it "
-                         "gets from the PanDA server, as after 2026-10-28")
+    ap.add_argument("--canary-credential", choices=["panda", "token"], default="panda",
+                    help="payload canary: panda, the job writes and registers with "
+                         "the tokens it gets from the PanDA server, as production "
+                         "does (default); token also ships the token file of "
+                         "--canary-token-file as BEARER_TOKEN_FILE")
     ap.add_argument("--canary-token-file", default=os.environ.get("CANARY_TOKEN_FILE", ""),
                     help="payload canary, token credential: the token file shipped "
                          "(default $CANARY_TOKEN_FILE)")
@@ -783,7 +732,7 @@ def main():
     # A developer's canary (swf-epicprod docs/DEVELOPING_THE_PAYLOAD.md):
     # its settings are checked before anything is fetched or submitted.
     developer = bool(args.canary_payload_ref or args.canary_switch
-                     or args.canary_credential != "x509")
+                     or args.canary_credential != "panda")
     if developer and not args.canary_stamp:
         _log("ERROR: --canary-payload-ref, --canary-switch and --canary-credential "
              "are for payload canaries only")
@@ -807,12 +756,6 @@ def main():
 
     if not args.swf_monitor_url:
         _log("ERROR: no --swf-monitor-url / SWF_MONITOR_URL")
-        return 2
-    if not args.proxy or not os.path.isfile(args.proxy):
-        # The payload registers RECO to JLab Rucio with this proxy; without it
-        # the job cannot write output. Fail loudly rather than submit a job
-        # destined to fail at output.
-        _log(f"ERROR: JLab x509 proxy not found (--proxy / EVGEN_X509_PROXY): {args.proxy!r}")
         return 2
 
     # 1. Fetch the EVGEN spec from PCS (single source of truth).
@@ -982,8 +925,8 @@ def main():
                             f"$PILOT_EVENTRANGECHANNEL"
                             + (" --accessmode=direct" if args.es_direct_input else ""))
             if args.es_worker_proxy:
-                if args.canary_credential != 'x509':
-                    _log('ERROR: --es-worker-proxy requires the x509 canary mode')
+                if args.canary_credential != 'panda':
+                    _log('ERROR: --es-worker-proxy requires the panda canary credential')
                     return 2
                 spec['workerProxy'] = True
                 spec['exec'] = 'ES_WORKER_PROXY=1 ' + spec['exec']
@@ -1190,9 +1133,8 @@ def main():
 
     # 3. Assemble the sandbox.
     try:
-        workdir = _assemble_sandbox(spec, args.proxy, SUBMIT_TMP_ROOT,
-                                    payload_dir=payload_override, token_path=token_path,
-                                    ship_proxy=args.canary_credential != "panda")
+        workdir = _assemble_sandbox(spec, SUBMIT_TMP_ROOT,
+                                    payload_dir=payload_override, token_path=token_path)
     except Exception as e:
         _log(f"ERROR: could not assemble sandbox: {e}")
         _record_submission_failure(args, f"could not assemble sandbox: {e}")

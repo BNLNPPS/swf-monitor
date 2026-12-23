@@ -159,11 +159,11 @@ def hand_entry(owes):
                 'reason': 'registered by hand from the stash', 'by_hand': True}, None)
 
 
-def stored_at(door, path, proxy):
+def stored_at(door, path):
     """(bytes, adler32) of a file at a door, or None when it is not there.
-    A storage token where the door takes one, else the proxy, else none."""
+    A storage token where the door takes one, else no credential."""
     from swf_epicprod.jlab_auth import door_access
-    door, env, _how = door_access(door, path, proxy=proxy)
+    door, env, _how = door_access(door, path)
     try:
         stat = subprocess.run(['xrdfs', door, 'stat', path],
                               capture_output=True, text=True, timeout=120, env=env)
@@ -296,7 +296,7 @@ def supersede(state, owed, delivered, jlab):
     return ''
 
 
-def register_in_place(entry, events, jlab, proxy, rse):
+def register_in_place(entry, events, jlab, rse):
     """One stashed file registered by logical name at the RSE it lies on,
     the registrar's way, and verified AVAILABLE. Returns ('home', ''),
     ('missing', reason) when the storage answers that the file is not
@@ -305,7 +305,7 @@ def register_in_place(entry, events, jlab, proxy, rse):
     owes = entry['owes']
     # The registrar's completion reads the replica back and answers
     # 'registered' only when it reads AVAILABLE at the RSE.
-    outcome, reason = _reg.complete(jlab, rse, owes, events, proxy)
+    outcome, reason = _reg.complete(jlab, rse, owes, events)
     if outcome == 'undelivered':
         # Settled at first sight: a file the storage says is absent does
         # not arrive later, and retrying it only repeats the report.
@@ -326,7 +326,7 @@ def register_in_place(entry, events, jlab, proxy, rse):
     return 'home', ''
 
 
-def register_all(entries, state, rse, summary, proxy, dry_run=False):
+def register_all(entries, state, rse, summary, dry_run=False):
     """Every due entry registered where it lies, a few at a time, inside
     a pass budget, with the state saved as it goes.
 
@@ -369,7 +369,7 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
 
     def client():
         if not hasattr(local, 'jlab'):
-            local.jlab = evgen.rucio_client(proxy)
+            local.jlab = evgen.rucio_client()
         return local.jlab
 
     saved = [0]
@@ -380,7 +380,7 @@ def register_all(entries, state, rse, summary, proxy, dry_run=False):
         if _time.monotonic() - started > budget_s:
             return name, 'budget', ''
         try:
-            outcome, reason = register_in_place(entry, events, client(), proxy, rse)
+            outcome, reason = register_in_place(entry, events, client(), rse)
         except Exception as e:                                # noqa: BLE001
             outcome, reason = 'failed', f'{type(e).__name__}: {e}'
         with lock:
@@ -472,11 +472,10 @@ def main():
     summary['entries'] = len(entries)
 
     evgen = _reg._evgen
-    # The proxy is the fallback: the catalog takes a token from the PanDA
-    # server, the stash door a storage token (swf_epicprod.jlab_auth).
-    proxy, _ = evgen.resolve_proxy_or_none()
+    # The catalog takes a token from the PanDA server, the stash door a
+    # storage token (swf_epicprod.jlab_auth).
     try:
-        evgen.rucio_client(proxy)
+        evgen.rucio_client()
     except evgen.DoerError as e:
         summary['failed'].append(f'no usable credential: {e}')
         if not args.dry_run:
@@ -488,7 +487,7 @@ def main():
     # pass, so the record the pass stores no longer lists them as given up.
     if args.supersede:
         summary['superseded'] = []
-        jlab = evgen.rucio_client(proxy)
+        jlab = evgen.rucio_client()
         for owed, delivered in args.supersede:
             refused = supersede(state, owed, delivered, jlab)
             if refused:
@@ -523,7 +522,7 @@ def main():
         report(summary, state)
         return 0
 
-    register_all(entries, state, args.rse, summary, proxy, dry_run=args.dry_run)
+    register_all(entries, state, args.rse, summary, dry_run=args.dry_run)
 
     if not args.dry_run:
         save_state(state)

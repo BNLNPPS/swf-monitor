@@ -35,7 +35,7 @@ class NativeWorkerProxy(unittest.TestCase):
             spec = {'csvBase': 'native-test', 'csvRows': ['input,steer,20,0000'],
                     'env': {}, 'workerProxy': True, 'nEventsPerWorker': 5}
             with patch.object(submitter, '_reporting_env', return_value={}):
-                work = Path(submitter._assemble_sandbox(spec, str(proxy), str(root / 'work'),
+                work = Path(submitter._assemble_sandbox(spec, str(root / 'work'),
                                                         payload_dir=str(payload)))
             sandbox = work / 'sandbox'
             self.assertFalse(any(b'PRIVATE_PROXY_FIXTURE' in p.read_bytes()

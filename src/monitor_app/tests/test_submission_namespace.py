@@ -46,10 +46,10 @@ class SubmissionNamespaceTest(unittest.TestCase):
                 submit._require_fresh_bnl_namespace({'outDS': 'group.EIC.test'})
 
     def precreate(self, client):
-        args = SimpleNamespace(canary_stamp=None, trial=False, proxy='proxy')
+        args = SimpleNamespace(canary_stamp=None, trial=False)
         task = {'outDS': 'group.EIC.test', 'outputs': [
             {'dataset': '/fresh', 'level': 'FULL'}, {'dataset': '/second', 'level': 'RECO'}]}
-        evgen = SimpleNamespace(RUCIO_SCOPE='epic', rucio_client=lambda proxy: client)
+        evgen = SimpleNamespace(RUCIO_SCOPE='epic', rucio_client=lambda: client)
         with patch.object(submit, '_load_sibling', return_value=evgen), \
              patch.object(submit, '_require_fresh_bnl_namespace'):
             return submit._precreate_outputs(task, args)

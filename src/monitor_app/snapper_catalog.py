@@ -193,18 +193,15 @@ def probe_reading(rucio_url, timeout_seconds, did):
         return {"status": r.status_code}
 
     def read():
-        # The production account by a token from the PanDA server, else
-        # through the proxy the ops agent holds (swf_epicprod.jlab_auth,
-        # the registrar's credential).
-        import os
+        # The production account by a token from the PanDA server
+        # (swf_epicprod.jlab_auth, the registrar's credential).
         from swf_epicprod.jlab_auth import rucio_client
         scope, name = did.split(":", 1)
         base = f"{parsed.scheme or 'https'}://{host}:{port}"
         client = rucio_client(account="eicprod", host=base,
-                              proxy=os.environ.get("EVGEN_X509_PROXY") or None,
                               timeout=float(timeout_seconds))
         meta = client.get_metadata(scope, name)
-        return {"did": did, "found": bool(meta), "auth": client.jlab_auth}
+        return {"did": did, "found": bool(meta), "auth": "token"}
 
     return {"host": host, "port": port, "timeout_s": float(timeout_seconds),
             "tls": _timed("tls", tls, timeout_seconds),

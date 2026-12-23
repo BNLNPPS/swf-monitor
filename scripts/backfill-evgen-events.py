@@ -10,7 +10,7 @@ per-file counts are read through the door and written as the files'
 Dry run by default (counts, writes nothing); ``--apply`` writes.
 
 Runs under the production operations agent's environment
-(EVGEN_X509_PROXY and the door settings); ``--env-file`` loads a
+(the PanDA sign-in and the door settings); ``--env-file`` loads a
 systemd-style KEY=VALUE file when run by hand. After a run, the EVGEN
 assimilation ("Update EVGEN from Rucio", or the nightly sweep) carries
 the counts into the inventory.

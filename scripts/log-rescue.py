@@ -174,19 +174,16 @@ def fill_ghost(client, scope, lfn, rep, path, xrd_proxy):
     if pfn is None:
         raise RuntimeError(f'ghost {scope}:{lfn} names no replica path')
     # A BNL door takes the private copy of the BNL proxy (xrd_proxy). A JLab
-    # door takes a storage token for this one path, create only (a log is
-    # never overwritten), else the JLab production proxy (the payload-log
-    # fetch routes the same way).
+    # door takes a storage token for this one path, create only: a log is
+    # never overwritten.
     env = dict(os.environ, X509_USER_PROXY=xrd_proxy)
     if '.jlab.org' in pfn.split('/')[2]:
         from swf_epicprod.jlab_auth import door_access
         door, _, door_path = pfn.partition('//')[2].partition('/')
         url, env, how = door_access(f"{pfn.split('//')[0]}//{door}", f'/{door_path}',
-                                    verbs=('storage.create',),
-                                    proxy=os.environ.get('EVGEN_X509_PROXY') or None)
+                                    verbs=('storage.create',))
         if how == 'none':
-            raise RuntimeError(f'the JLab door at {pfn} gave no storage token '
-                               'and EVGEN_X509_PROXY is not set')
+            raise RuntimeError(f'no storage token for the JLab door at {pfn}')
         pfn = f"{url}//{door_path.lstrip('/')}"
     proc = subprocess.run(['xrdcp', '--nopbar', path, pfn], capture_output=True, text=True,
                           timeout=600, env=env)

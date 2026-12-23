@@ -23,8 +23,8 @@ Modes:
 
 The pass is resumable: its state file records every file done, and a
 later run skips them; ``--limit-datasets N`` bounds a run. Runs under the
-production operations agent's environment (``EVGEN_X509_PROXY``,
-``EVGEN_XRD_DOOR``); ``--env-file`` loads a systemd-style KEY=VALUE file
+production operations agent's environment (``X509_USER_PROXY``, the
+PanDA sign-in for tokens, and ``EVGEN_XRD_DOOR``); ``--env-file`` loads a systemd-style KEY=VALUE file
 when run by hand. Progress and errors go to stderr; the last stdout
 line is a JSON summary; each run logs one ``produced_events_backfill``
 action.
@@ -165,16 +165,9 @@ def main(argv):
                         format='%(asctime)s %(name)s %(levelname)s %(message)s')
     if args.env_file:
         load_env_file(args.env_file)
-    proxy = os.environ.get('EVGEN_X509_PROXY')
-    if not proxy or not os.path.exists(proxy):
-        print(json.dumps({'error': 'EVGEN_X509_PROXY is not set or missing'}))
-        return 2
     doer = _doer()
-    client = doer.rucio_client(proxy)
-    # The robot proxy stays the PanDA sign-in for tokens (swf_epicprod.jlab_auth).
-    if os.environ.get('X509_USER_PROXY'):
-        os.environ.setdefault('EPICPROD_PANDA_LOGIN_PROXY', os.environ['X509_USER_PROXY'])
-    os.environ['X509_USER_PROXY'] = proxy
+    client = doer.rucio_client()
+    doer.use_door_credential(doer.XRD_BASE)
     scope, door, base = doer.RUCIO_SCOPE, doer.XRD_DOOR, doer.XRD_BASE
     t0 = time.monotonic()
     state = load_state()

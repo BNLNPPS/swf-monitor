@@ -29,9 +29,6 @@ RUCIO_URL = os.environ.get("RUCIO_URL", "https://nprucio01.sdcc.bnl.gov:443")
 RUCIO_ACCOUNT = os.environ.get("RUCIO_ACCOUNT", "panda")
 RUCIO_VO = os.environ.get("RUCIO_VO", "eic")
 X509_PROXY = os.environ.get("X509_USER_PROXY", "/data/wenauseic/longproxy-for-rucio")
-# The JLab production proxy the agent holds for the JLab catalog and its
-# doors (EPICPROD_OPS_AGENT.md); the JLab log door admits it, not the BNL proxy.
-JLAB_X509_PROXY = os.environ.get("EVGEN_X509_PROXY", "")
 CA_BUNDLE = os.environ.get("REQUESTS_CA_BUNDLE") or os.environ.get("SSL_CERT_FILE") or True
 SWF_TMP_DIR = os.environ.get("SWF_TMP_DIR", "/data/swf-tmp")
 XRDCP_TIMEOUT = int(os.environ.get("XRDCP_TIMEOUT", "120"))
@@ -111,17 +108,15 @@ def route(pfn):
     """(url, environment) for the copy. A JLab log replica is catalogued by
     its WebDAV door (davs://dtn-rucio.jlab.org:1094/...), which xrdcp cannot
     read; the same door serves xrootd on the same port, read with a storage
-    token for that one log (swf_epicprod.jlab_auth.door_access), else the
-    JLab production proxy (EVGEN_X509_PROXY), not the BNL one. Every other
+    token for that one log (swf_epicprod.jlab_auth.door_access). Every other
     PFN is copied as catalogued with the BNL proxy."""
     if pfn.startswith(("davs://", "https://")) and ".jlab.org" in pfn.split("/")[2]:
         from urllib.parse import urlparse
         from swf_epicprod.jlab_auth import door_access
         parsed = urlparse(pfn)
-        door, env, how = door_access(f"root://{parsed.netloc}", parsed.path,
-                                     proxy=JLAB_X509_PROXY or None)
+        door, env, how = door_access(f"root://{parsed.netloc}", parsed.path)
         if how == "none":
-            fail("the JLab door gave no storage token and EVGEN_X509_PROXY is not set")
+            fail("no storage token for the JLab door")
         url = f"{door}//{parsed.path.lstrip('/')}"
         log(f"JLab door: {pfn} read as {url} by {how}")
         return url, env
