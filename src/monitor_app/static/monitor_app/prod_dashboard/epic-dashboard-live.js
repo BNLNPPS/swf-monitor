@@ -477,7 +477,18 @@
     else plot(panel.querySelector('.plot'), null, []);
   }
 
+  // While the OSG pane is closed the strip is hidden and has no width, so
+  // nothing fits it. Draw it again when it is shown, before it is painted.
+  let executorSites = null;
+  let executorWidth = 0;
+  new ResizeObserver(entries => {
+    const shown = executorWidth === 0 && entries[0].contentRect.width > 0;
+    executorWidth = entries[0].contentRect.width;
+    if (shown && executorSites) renderExecutors(executorSites);
+  }).observe(document.querySelector('.executeplot'));
+
   function renderExecutors(sites) {
+    executorSites = sites;
     const osg = sites.find(site => site.id === 'osg');
     const executors = (osg && osg.execute_sites || []).map(item => ({...item,
       running: item.processing_threads})).filter(item => item.running > 0);
