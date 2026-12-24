@@ -29,6 +29,7 @@ Exit codes: 0 ok · 2 nothing to write · 6 the record refused a batch.
 import argparse
 import json
 import os
+import re
 import sys
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -53,6 +54,9 @@ POST_TIMEOUT_S = 120
 # seconds, and the writer's keying by task and DID makes any split safe.
 POST_BATCH = int(os.environ.get('OUTPUTS_POST_BATCH', 2000))
 DEFAULT_HOURS = 48
+# A rerun's try in an output name, after the chunk and before a diverted
+# registration's mark (swf-epicprod docs/EPICPROD_PAYLOAD.md, item 33).
+TRY_MARK_RE = re.compile(r'(\.\d{4,})\.try\d+(?=(?:\.p\w+)?$)')
 
 
 def _log(msg):
@@ -131,13 +135,16 @@ def segment_of(did):
     """The unit of work a file belongs to: its name without the stage.
 
     FULL and RECO of one manifest row share a stem, so grouping on it is
-    what makes a work unit's state derivable rather than stored.
+    what makes a work unit's state derivable rather than stored. A rerun
+    into the original datasets carries its try after the chunk
+    (``<stem>.<chunk>.tryN``): the same unit, made again.
     """
     stem = did.rsplit('/', 1)[-1]
     for suffix in ('.eicrecon.edm4eic.root', '.edm4hep.root', '.root'):
         if stem.endswith(suffix):
-            return stem[:-len(suffix)]
-    return stem
+            stem = stem[:-len(suffix)]
+            break
+    return TRY_MARK_RE.sub(r'\1', stem)
 
 
 def rows_from_report(pandaid, report, reported_at):

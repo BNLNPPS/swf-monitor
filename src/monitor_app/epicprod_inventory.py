@@ -51,11 +51,14 @@ def _payload_names(file_col, ext, chunk, env):
     The dispatcher calls run.sh with BASENAME=EVGEN/<file_col>, EXTENSION=<ext>,
     EVENTS_PER_TASK=<events>, and ichunk=<chunk>. run.sh derives TASKNAME from
     basename(BASENAME)+'.'+chunk and TAG from the EVGEN-relative directory under
-    DETECTOR_VERSION/DETECTOR_CONFIG[/TAG_PREFIX].
+    DETECTOR_VERSION/DETECTOR_CONFIG[/TAG_PREFIX]. A rerun into the original
+    datasets carries its try after the chunk (EPICPROD_SWITCH_OUTPUT_TRY).
     """
     basename = f'EVGEN/{file_col}'
     task_suffix = f'.{chunk}' if chunk else ''
-    taskname = f'{PurePosixPath(basename).name}{task_suffix}'
+    try_number = env.get('EPICPROD_SWITCH_OUTPUT_TRY') or ''
+    try_mark = f'.try{try_number}' if try_number else ''
+    taskname = f'{PurePosixPath(basename).name}{task_suffix}{try_mark}'
 
     input_file = f'{basename}.{ext}'
     input_dir = str(PurePosixPath(input_file).parent)

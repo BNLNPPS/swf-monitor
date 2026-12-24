@@ -443,11 +443,44 @@ def _require_fresh_bnl_namespace(spec):
             raise RuntimeError(f"BNL Rucio log name already used: {op.RUCIO_SCOPE}:{first}")
 
 
+def _refuse_occupied(client, scope, out, did, spec, rse):
+    """Raise unless the existing dataset ``did`` is one this rerun may
+    register into: PCS sent the rerun into the original datasets (the
+    spec's ``rerun``, swf-epicprod docs/EPICPROD_RETRIES.md, Where a rerun
+    writes), names this one as the task's own, and the job puts the try in
+    the names of this level's files.
+
+    The dataset must also hold what the jobs will write: open, not
+    expiring, with a lasting rule at the storage they write to. A rule is
+    not added for them here, since it would copy the whole dataset there.
+    """
+    name = str(out['dataset'])
+    rerun = spec.get('rerun') or {}
+    own = bool(rerun.get('original_datasets')) and f"{scope}:{name}" in (rerun.get('datasets') or [])
+    if not own or out.get('level') not in ('FULL', 'RECO'):
+        raise RuntimeError(f"JLab Rucio name already used: {scope}:{name}")
+    where = f"rerun into {scope}:{name} refused"
+    marked = str((spec.get('env') or {}).get('EPICPROD_SWITCH_OUTPUT_TRY') or '')
+    if not marked or marked != str(rerun.get('try')):
+        raise RuntimeError(f"{where}: its file names would not carry try {rerun.get('try')}")
+    if str(did.get('type')) != 'DATASET' or not did.get('open'):
+        raise RuntimeError(f"{where}: it is not an open dataset")
+    if did.get('expired_at'):
+        raise RuntimeError(f"{where}: it expires at {did['expired_at']}")
+    lasting = sorted({str(r['rse_expression']) for r in client.list_did_rules(scope, name)
+                      if not r.get('expires_at')})
+    if rse not in lasting:
+        raise RuntimeError(f"{where}: the jobs write to {rse}, and its lasting rules are at "
+                           f"{', '.join(lasting) or 'no storage'}")
+
+
 def _precreate_outputs(spec, args):
     """Refuse occupied namespaces before creating fresh JLab output datasets.
 
-    All metadata and both catalogs are checked before the first creation.
-    Catalog errors fail closed; existing datasets are never amended here.
+    A rerun into the original datasets of its own task keeps those that
+    exist (``_refuse_occupied``) and creates the rest. All metadata and
+    both catalogs are checked before the first creation. Catalog errors
+    fail closed; existing datasets are never amended here.
     """
     outputs = _outputs_to_create(spec, args)
     if not outputs:
@@ -460,18 +493,26 @@ def _precreate_outputs(spec, args):
     lifetime = _output_lifetime_s(spec, args)
     client = evgen.rucio_client()
     _require_fresh_bnl_namespace(spec)
+    kept = set()
     for out in outputs:
         if out.get('metadata'):
             validate_metadata(out['metadata'])
         name = str(out['dataset'])
         try:
-            client.get_did(scope, name)
+            did = client.get_did(scope, name)
         except DataIdentifierNotFound:
             continue
-        raise RuntimeError(f"JLab Rucio name already used: {scope}:{name}")
+        _refuse_occupied(client, scope, out, did, spec, rse)
+        kept.add(name)
     record = []
     for out in outputs:
         name = str(out['dataset'])
+        if name in kept:
+            record.append(dict(dataset=f"{scope}:{name}", level=out.get('level'), rse=rse,
+                               created=False, rule='kept', metadata='kept'))
+            _log(f"output dataset {scope}:{name}: the task's own, kept with its rule and metadata; "
+                 f"files carry try {spec['rerun']['try']}")
+            continue
         meta = out.get('metadata') or None
         rule = {'account': client.account, 'copies': 1, 'rse_expression': rse,
                 'grouping': 'DATASET', 'lifetime': lifetime}
