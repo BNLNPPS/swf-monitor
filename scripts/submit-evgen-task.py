@@ -271,6 +271,14 @@ def _payload_from_ref(ref, dest):
     return payload_dir, commit
 
 
+def _replaces_summary(spec):
+    """What the submission's jobs are told to take out of the original
+    datasets, counted: rows, files, and the seconds a copy is kept."""
+    replaces = spec.get('replaces') or {}
+    return {'rows': len(replaces), 'files': sum(len(names) for names in replaces.values()),
+            'keep_s': int((spec.get('env') or {}).get('EPICPROD_SWITCH_REPLACED_KEEP_S') or 0)}
+
+
 def _assemble_sandbox(spec, root, payload_dir=None, token_path=None):
     """Build the submission dir: spec.json + a sandbox/ holding the worker-facing
     files (manifest, env, dispatcher, payload). Returns the submission dir path.
@@ -290,6 +298,16 @@ def _assemble_sandbox(spec, root, payload_dir=None, token_path=None):
     # One-row-per-job manifest (file,ext,nevents,ichunk).
     with open(os.path.join(sandbox, f"{csv_base}.csv"), "w") as f:
         f.write("\n".join(spec['csvRows']) + "\n")
+
+    # The earlier copies a rerun into the original datasets replaces, one
+    # line per manifest row that replaces any: the row's number and its DID
+    # names (swf-epicprod pcs/replaced_copies.py). A job gets its own line.
+    replaces = spec.get('replaces') or {}
+    if replaces:
+        with open(os.path.join(sandbox, f"{csv_base}.replaces"), "w") as f:
+            for number in sorted(replaces, key=int):
+                f.write(f"{number}\t{json.dumps(replaces[number])}\n")
+        _log(f"replaces {_replaces_summary(spec)}")
 
     # environment-*.sh — the payload run.sh sources it by glob.
     env = dict(spec.get('env') or {})
@@ -1235,6 +1253,8 @@ def main():
                 # The datasets created for this submission: the explicit
                 # Rucio reference of its outputs, written at submission.
                 body["output_datasets"] = spec["output_datasets"]
+            if spec.get("replaces"):
+                body["replaces"] = _replaces_summary(spec)
             if spec.get("csvRows"):
                 # The rows this attempt runs, recorded compactly on the
                 # PandaTasks row (pcs/manifests.py): what a later residual

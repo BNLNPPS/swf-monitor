@@ -178,6 +178,30 @@ def run_canary(payload_seconds, workdir):
     return 0
 
 
+def replaced_copies(n, csv_base, workdir):
+    """The file with the earlier copies manifest row ``n``'s output
+    replaces, or '' when it replaces none: the row's own line of the
+    sandbox's ``<csv_base>.replaces``, written alone for the payload
+    (swf-epicprod docs/EPICPROD_PAYLOAD.md, item 34). A list that cannot be
+    read replaces nothing."""
+    try:
+        with open(f"{csv_base}.replaces") as f:
+            line = next((ln for ln in f if ln.split("\t", 1)[0] == str(n)), None)
+        if line is None:
+            return ""
+        names = json.loads(line.split("\t", 1)[1])
+        path = os.path.join(workdir, "replaces.json")
+        with open(path, "w") as f:
+            json.dump(names, f)
+    except FileNotFoundError:
+        return ""
+    except (OSError, ValueError, IndexError) as e:
+        print(f"Error: replaced copies of row {n} not read, none is taken out: {e}", file=sys.stderr)
+        return ""
+    print(f"row {n} replaces {len(names)} earlier file(s)")
+    return path
+
+
 def run_row(n, csv_base, workdir, extra_env=None):
     """Run manifest row ``n`` (1-based) through the sandbox payload.
     Returns (payload exit code, the row) or (1, None) when the row cannot
@@ -222,6 +246,9 @@ def run_row(n, csv_base, workdir, extra_env=None):
     if start:
         env["EPICPROD_SKIP_EVENTS"] = start
         print(f"row {n} starts at event {start} of its file")
+    replaces = replaced_copies(n, csv_base, workdir)
+    if replaces:
+        env["EPICPROD_SWITCH_REPLACES"] = replaces
     # A reproduction's reference run matches the production queue's memory
     # (SEGFAULT_DIAGNOSIS.md, Reproduction): CANARY_MEM_LIMIT_MB puts an
     # address-space limit on the payload and everything it starts.
