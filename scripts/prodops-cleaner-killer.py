@@ -37,6 +37,7 @@ import time
 from datetime import datetime, timezone
 
 import requests
+from swf_common_lib.queue_routing import send_headers
 
 UNIT = os.environ.get("EPICPROD_OPS_UNIT", "epicprod-ops-agent")
 OPS_QUEUE = os.environ.get("EPICPROD_OPS_QUEUE", "/queue/epicprod.ops")
@@ -206,7 +207,8 @@ def liveness():
         conn.subscribe(destination=reply_q, id="pong", ack="auto")
         conn.send(destination=OPS_QUEUE,
                   body=json.dumps({"msg_type": "health_ping",
-                                   "namespace": "prodops", "reply_to": reply_q}))
+                                   "namespace": "prodops", "reply_to": reply_q}),
+                  headers=send_headers(OPS_QUEUE))
     except Exception as e:
         log.error(f"liveness: MQ connect/send failed: {e}")
         return

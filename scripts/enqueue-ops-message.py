@@ -26,6 +26,7 @@ import time
 import uuid
 
 import stomp
+from swf_common_lib.queue_routing import send_headers
 
 OPS_QUEUE = os.environ.get("EPICPROD_OPS_QUEUE", "/queue/epicprod.ops")
 
@@ -78,7 +79,8 @@ def _connect_and_send(queue, body):
     conn.connect(os.getenv('ACTIVEMQ_USER', 'admin'),
                  os.getenv('ACTIVEMQ_PASSWORD', 'admin'), wait=True)
     try:
-        conn.send(destination=queue, body=body, receipt=receipt_id)
+        conn.send(destination=queue, body=body, receipt=receipt_id,
+                  headers=send_headers(queue))
         if not listener.received.wait(RECEIPT_TIMEOUT_S):
             raise TimeoutError(f"no broker receipt within {RECEIPT_TIMEOUT_S} s")
         if listener.error:

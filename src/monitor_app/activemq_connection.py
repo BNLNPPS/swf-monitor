@@ -2,6 +2,7 @@ import ssl
 import logging
 import threading
 from django.conf import settings
+from swf_common_lib.queue_routing import send_headers
 
 try:
     import stomp
@@ -168,7 +169,8 @@ class ActiveMQConnectionManager:
                 return False
 
         try:
-            self.conn.send(destination=destination, body=body)
+            self.conn.send(destination=destination, body=body,
+                           headers=send_headers(destination))
             self.logger.info(f"Sent message to {destination}")
             return True
         except Exception as e:
