@@ -14,11 +14,10 @@ spec.loader.exec_module(doer)
 
 class DoerTest(unittest.TestCase):
 
-    def run_it(self, found, execute=True, on=True, done=None):
+    def run_it(self, found, execute=True, done=None):
         said, tasks = [], [SimpleNamespace(name=f't{i}') for i in range(len(found))]
         client = MagicMock(return_value='client')
-        with patch('pcs.commands.reruns_into_original_datasets', return_value=on), \
-                patch('pcs.replaced_copies.keep_seconds', return_value=60), \
+        with patch('pcs.replaced_copies.keep_seconds', return_value=60), \
                 patch('pcs.earlier_tries.to_leave', side_effect=found) as look, \
                 patch('pcs.earlier_tries.take_out',
                       side_effect=lambda c, leave, *a: len(leave) if done is None else done) as out, \
@@ -29,12 +28,6 @@ class DoerTest(unittest.TestCase):
 
     LEAVE = {'leave': [SimpleNamespace(name=f'/RECO/x/f{i}') for i in range(7)], 'stay': []}
     STAY = {'leave': [], 'stay': [(3, 'RECO of the tries before 2: 5 of 10 events are delivered')]}
-
-    def test_off_does_nothing(self):
-        failed, said = self.run_it([self.LEAVE], on=False)
-        self.assertEqual(failed, 0)
-        self.assertIn('is off', said[-1])
-        self.looked.assert_not_called()
 
     def test_it_says_what_it_would_do(self):
         failed, said = self.run_it([self.LEAVE, self.STAY], execute=False)

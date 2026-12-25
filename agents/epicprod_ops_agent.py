@@ -3318,8 +3318,7 @@ class EpicProdOpsAgent(BaseAgent):
     def _do_earlier_tries(self, m):
         """Take out of the original datasets the files of earlier tries that
         a rerun has replaced and its jobs did not take out themselves
-        (swf-epicprod EPICPROD_RETRIES.md, Where a rerun writes). Nothing
-        is done while the setting rerun_original_datasets is off."""
+        (swf-epicprod EPICPROD_RETRIES.md, Where a rerun writes)."""
         username = str(m.get('created_by') or '')
         t0 = time.monotonic()
         try:

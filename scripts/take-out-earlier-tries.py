@@ -10,8 +10,7 @@ rerun's job left in place. Each is kept for the hours of the setting
 ``rerun_replaced_keep_hours`` under a rule of its own, as the jobs keep
 theirs. See swf-epicprod docs/EPICPROD_RETRIES.md (Where a rerun writes).
 
-Without ``--execute`` it says what it would do. With the setting
-``rerun_original_datasets`` off it does nothing.
+Without ``--execute`` it says what it would do.
 
 Usage::
 
@@ -30,12 +29,8 @@ NAMES_SHOWN = 5
 
 def run(tasks, execute, say=print):
     """Work through ``tasks``; returns how many could not be done."""
-    from pcs.commands import reruns_into_original_datasets
     from pcs.earlier_tries import take_out, to_leave
     from pcs.replaced_copies import keep_seconds
-    if not reruns_into_original_datasets():
-        say('SUMMARY the setting rerun_original_datasets is off; nothing done')
-        return 0
     keep_s, client = keep_seconds(), None
     seen = out = waiting = failed = 0
     for task in tasks:
