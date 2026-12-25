@@ -15,9 +15,10 @@ kept under a rule of its own for the hours of ``rerun_replaced_keep_hours``
 One run, one dataset:
 
 1. Reconcile live, so a stale finding never drives a detach.
-2. Refuse the two cases the reconciliation refuses: a file whose event
-   count was never recorded, and a work unit with more than one file in
-   delivered status. Refusals come back with their reasons (exit 3).
+2. Refuse the cases the reconciliation refuses: a file whose event count
+   was never recorded, a work unit with more than one file in delivered
+   status, files of a try the record does not know, and a plan that would
+   leave the dataset without a recorded file. Refusals come back with their reasons (exit 3).
 3. Detach the files that do not belong, through the production account's
    client — the identity every epicprod registration path uses.
 4. Verify the dataset listing no longer holds them.
@@ -152,21 +153,23 @@ def main():
         try:
             done = take_out(client, [Held(d, '', None, 0, None) for d in plan['detach']], keep_seconds(),
                             _log, DETACH_BATCH, own='the accepted content', dataset=dataset)
+            _log(f'detached {done} file(s) from {dataset}')
         except Exception as e:                                # noqa: BLE001
             summary['error'] = f'taking files out: {e}'
             _log(f'ERROR: taking files out failed: {e}')
-            print(json.dumps(summary))
-            return EXIT_RUCIO
-        _log(f'detached {done} file(s) from {dataset}')
         # The catalog is asked what the dataset holds now, never assumed.
         try:
             held = content_validation._dataset_files(dataset)
         except Exception as e:                                # noqa: BLE001
-            summary['error'] = f'the dataset could not be re-read: {e}'
+            summary['error'] = '; '.join(filter(None, (
+                summary.get('error'), f'the dataset could not be re-read: {e}')))
             print(json.dumps(summary))
             return EXIT_VERIFY
         still = [d for d in plan['detach'] if d in held]
         summary['detached'] = [d for d in plan['detach'] if d not in held]
+        if summary.get('error'):
+            print(json.dumps(summary))
+            return EXIT_RUCIO
         if still:
             summary['error'] = f'{len(still)} file(s) still attached after detach'
             summary['still_attached'] = still[:20]

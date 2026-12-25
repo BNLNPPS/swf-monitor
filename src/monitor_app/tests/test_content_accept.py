@@ -18,10 +18,11 @@ GOOD, STRAY = (f'{DATASET}/run001.{c}.eicrecon.edm4eic.root' for c in ('0001', '
 
 class Accept(unittest.TestCase):
 
-    def run_it(self, held_after):
+    def run_it(self, held_after, fault=None):
         finding = {'task': 't', 'dataset': DATASET, 'matched': [{'did': GOOD, 'events': 100}],
                    'orphan_files': [{'did': STRAY, 'file': 'x'}]}
         client = MagicMock()
+        client.list_replicas.side_effect = fault
         client.list_replicas.return_value = [{'name': STRAY, 'states': {'EIC-XRD': 'AVAILABLE'}}]
         with patch.object(sys, 'argv', ['x', '--task', 't', '--dataset', DATASET]), \
                 patch.object(doer._cv, 'tasks_to_check', return_value=['t']), \
@@ -48,6 +49,11 @@ class Accept(unittest.TestCase):
     def test_a_file_still_there_records_nothing(self):
         code, out, _client, recorded = self.run_it({GOOD: 100, STRAY: 100})
         self.assertEqual((code, out['detached']), (doer.EXIT_VERIFY, []))
+        recorded.assert_not_called()
+
+    def test_a_fault_on_the_way_reports_what_left_before_it(self):
+        code, out, _client, recorded = self.run_it({GOOD: 100}, fault=RuntimeError('gone'))
+        self.assertEqual((code, out['detached'], out['error']), (doer.EXIT_RUCIO, [STRAY], 'taking files out: gone'))
         recorded.assert_not_called()
 
 
