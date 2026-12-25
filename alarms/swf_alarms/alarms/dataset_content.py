@@ -5,7 +5,8 @@ compares the output datasets of every ended production task with the jobs the
 task was submitted to run, hourly. This alarm fires for each task whose
 datasets miss a job's file, hold two files of one job, list an entry with no
 file on any storage, or hold a file of no job, and clears when the check finds
-the task sound. It fires as well when the check itself has stopped: the
+the task sound. An Event Service task (``unit`` of its finding: ``event``) is
+compared by events, so its missing and doubled are counts of events. It fires as well when the check itself has stopped: the
 earlier content check ran on request only, and from 7 September to
 24 December 2026 nothing ran it.
 """
@@ -23,6 +24,13 @@ PARAMS = {
 QUERY = "SELECT value FROM swf_cached_product WHERE key = 'dataset_check'"
 WHAT = (("missing", "missing"), ("doubled", "doubled"),
         ("no_file", "listed without a file"), ("unexpected", "of no job"))
+EVENT_WHAT = (("missing", "events missing"), ("doubled", "events doubled"),
+              ("no_file", "files listed without a copy"),
+              ("unexpected", "files of no job"))
+REPAIR = ("A missing file is made by Rerun Residual on the task's page; a second "
+          "file or an entry without a file is taken out of its dataset.")
+EVENT_REPAIR = ("Missing events are made by a further run of the task; doubled "
+                "events are taken out with swf-epicprod scripts/es-dedup.py.")
 
 
 def detect(client, params):
@@ -49,17 +57,20 @@ def detect(client, params):
     for name, f in sorted((value.get("tasks") or {}).items()):
         if f.get("sound"):
             continue
-        counts = {k: f.get(k) or 0 for k, _ in WHAT}
+        by_event = f.get("unit") == "event"
+        what = EVENT_WHAT if by_event else WHAT
+        counts = {k: f.get(k) or 0 for k, _ in what}
         if f.get("error"):
             subject = f"output datasets of {name} could not be checked"
             detail = f.get("error")
         elif any(counts.values()):
             subject = (f"output of {name}: " + ", ".join(
-                f"{counts[k]} {label}" for k, label in WHAT if counts[k]))
-            detail = (f"The task ran {f.get('jobs')} jobs and its datasets hold "
+                f"{counts[k]} {label}" for k, label in what if counts[k]))
+            given = f", given {f.get('events')} events over its attempts," if by_event else ""
+            detail = (f"The task ran {f.get('jobs')} jobs{given} and its datasets hold "
                       f"{f.get('files')} files. ") + " ".join(
                 f"{label.capitalize()}: {', '.join(str(x) for x in f.get(k + '_sample') or [])}."
-                for k, label in WHAT if counts[k])
+                for k, label in what if counts[k])
         else:
             continue
         yield Detection(
@@ -68,8 +79,7 @@ def detect(client, params):
             body_context=(
                 f"{detail} PanDA task {f.get('jedi_task_id')}, ended "
                 f"{et(datetime.fromisoformat(f['ended_at']))}; datasets: "
-                f"{', '.join(f.get('datasets') or []) or 'not known'}. A missing "
-                f"file is made by Rerun Residual on the task's page; a second "
-                f"file or an entry without a file is taken out of its dataset."),
+                f"{', '.join(f.get('datasets') or []) or 'not known'}. "
+                f"{EVENT_REPAIR if by_event else REPAIR}"),
             extra_data={"task": name, "jedi_task_id": f.get("jedi_task_id"), **counts},
         )

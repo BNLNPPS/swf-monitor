@@ -143,7 +143,8 @@ took no pilots.
 The `dataset_content` detector raises one event per ended production task whose
 output datasets do not hold exactly one file for each of its jobs: a job's file
 is missing, a job has two, an entry has no file on any storage, or a file
-belongs to no job. It reads the cached product `dataset_check`, written hourly
+belongs to no job. For an Event Service task, missing and doubled are counts of
+events. It reads the cached product `dataset_check`, written hourly
 by the operations agent (swf-epicprod `docs/EPICPROD_VALIDATION.md`, Dataset
 check), and raises nothing of its own beyond it. An event clears at the first
 check that finds the task sound.
