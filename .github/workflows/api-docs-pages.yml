@@ -45,7 +45,7 @@ jobs:
       - name: Fetch OpenAPI schema
         run: |
           curl -sSf -o openapi-schema.json \
-            "https://pandaserver02.sdcc.bnl.gov/swf-monitor/api/schema/?format=json"
+            "https://epic-devcloud.org/prod/api/schema/?format=json"
 
           # Validate JSON and print schema info
           python3 << 'PYEOF'
@@ -119,6 +119,9 @@ jobs:
           path: docs-build/_site
 
   deploy:
+    # GitHub Pages accepts a deployment from main only; a run on another
+    # branch checks the build.
+    if: github.ref == 'refs/heads/main'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
