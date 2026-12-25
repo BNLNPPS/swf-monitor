@@ -51,7 +51,9 @@ import shutil
 import subprocess
 import sys
 
-MODEL = os.environ.get('EPICPROD_MATCHER_MODEL', 'claude-opus-4-8')
+# The command line's name for the newest Opus; the release that answered is
+# recorded with each run.
+MODEL = os.environ.get('EPICPROD_MATCHER_MODEL', 'opus')
 STATE_KEY = 'epicprod_automatch_last_task_id'
 MATCHED_BY = 'automatch'
 CHUNK = 25
@@ -213,7 +215,8 @@ def build_requests_block(chunk, existing_names_by_id):
 
 
 def call_delegate(prompt):
-    """One subscription-billed delegate call via the Claude Code CLI.
+    """One subscription-billed delegate call via the Claude Code CLI;
+    returns (reply, the model releases that answered).
 
     Tools and setting sources are disabled — this is a pure text
     completion, and the account's Claude Code hooks/config must not fire.
@@ -224,13 +227,16 @@ def call_delegate(prompt):
            if k not in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')}
     cmd = [CLAUDE_BIN, '-p', '--model', MODEL,
            '--system-prompt', SYSTEM_PROMPT,
-           '--tools', '', '--setting-sources', '']
+           '--tools', '', '--setting-sources', '', '--output-format', 'json']
     p = subprocess.run(cmd, input=prompt, capture_output=True, text=True,
                        timeout=CALL_TIMEOUT, env=env)
     if p.returncode != 0:
         raise RuntimeError(
             f"claude -p failed rc={p.returncode}: {(p.stderr or '')[:500]}")
-    return p.stdout or ''
+    answer = json.loads(p.stdout)
+    if answer.get('is_error'):
+        raise RuntimeError(f"claude -p failed: {str(answer.get('result'))[:500]}")
+    return answer.get('result') or '', sorted(answer.get('modelUsage') or {})
 
 
 def parse_batch(text):
@@ -320,7 +326,8 @@ def main():
         by_pk = {q.pk: q for q in chunk}
         prompt = "\n\n".join([tag_map, catalog,
                               build_requests_block(chunk, names_by_id)])
-        reply = call_delegate(prompt)
+        reply, models = call_delegate(prompt)
+        summary["model"] = ", ".join(models) or MODEL
         summary["llm_calls"] += 1
 
         for entry in parse_batch(reply):

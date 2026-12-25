@@ -23,6 +23,9 @@ import anthropic
 import httpx
 from mattermostdriver import Driver
 
+from monitor_app.panda.constants import AI_MODEL, AI_MODEL_LINE
+from monitor_app.panda.latest_model import LatestModel
+
 logger = logging.getLogger('testbed_bot')
 
 MAX_TOOL_ROUNDS = 10
@@ -153,6 +156,22 @@ def mcp_tool_to_anthropic(tool):
     }
 
 
+# What every model request carries besides its conversation; a new model
+# release is taken once it accepts this (latest_model.py).
+REQUEST_FORM = {
+    "betas": ["context-management-2025-06-27"],
+    "context_management": {
+        "edits": [{
+            "type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 80000},
+            "keep": {"type": "tool_uses", "value": 3},
+        }]
+    },
+}
+# Room for the model's thinking, which counts as output, and the reply.
+MAX_OUTPUT_TOKENS = 16000
+
+
 class TestbedBot:
     """Mattermost bot for testbed developers.
 
@@ -175,6 +194,7 @@ class TestbedBot:
         logger.info(f"User map: {self.user_map}")
 
         self.claude = anthropic.AsyncAnthropic()
+        self.model = LatestModel(self.claude, AI_MODEL_LINE, AI_MODEL, **REQUEST_FORM)
 
         self.driver = Driver({
             'url': self.mm_url,
@@ -486,6 +506,7 @@ class TestbedBot:
         mcp = MCPClient(self.mcp_url, self.mcp_bearer_token)
         try:
             await mcp.initialize()
+            await self.model.refresh()
 
             if not self.anthropic_tools:
                 tools = await mcp.list_tools()
@@ -498,23 +519,13 @@ class TestbedBot:
 
             for _round in range(MAX_TOOL_ROUNDS):
                 response = await self.claude.beta.messages.create(
-                    model="claude-haiku-4-5-20251001",
-                    max_tokens=4096,
+                    model=self.model.id,
+                    max_tokens=MAX_OUTPUT_TOKENS,
                     cache_control={"type": "ephemeral"},
                     system=system,
                     tools=self.anthropic_tools,
                     messages=messages,
-                    betas=["context-management-2025-06-27"],
-                    context_management={
-                        "edits": [{
-                            "type": "clear_tool_uses_20250919",
-                            "trigger": {
-                                "type": "input_tokens",
-                                "value": 80000,
-                            },
-                            "keep": {"type": "tool_uses", "value": 3},
-                        }]
-                    },
+                    **REQUEST_FORM,
                 )
                 logger.info(
                     f"Claude response: stop_reason={response.stop_reason} "
@@ -525,7 +536,8 @@ class TestbedBot:
                     text_parts = [
                         b.text for b in response.content if b.type == "text"
                     ]
-                    reply = "\n".join(text_parts)
+                    reply = "\n".join(text_parts) or (
+                        f"No answer came back ({response.stop_reason}).")
                     break
 
                 messages.append(

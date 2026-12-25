@@ -207,7 +207,10 @@ JOB_STATUS_CATEGORIES = {
 }
 
 
-# Runtime LLM for DISpatcher and the Brains web dialog. Lives here (an
+# Runtime LLM for DISpatcher, the Brains web dialog and the testbed bot. Lives here (an
 # import-light module) so the web tier can name the model without
-# importing the bot. DO NOT change the model without user approval.
-AI_MODEL = "claude-sonnet-5"
+# importing the bot. The bots run the newest release of the line
+# (latest_model.py); AI_MODEL is the one they start from until they have read
+# the model list. DO NOT change the line without user approval.
+AI_MODEL_LINE = "sonnet"
+AI_MODEL = "claude-sonnet-5-6"

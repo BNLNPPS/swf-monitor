@@ -49,7 +49,8 @@ MM_POST_LIMIT = 16383
 MEMORY_TURNS = 30
 MEMORY_USERNAME = 'pandabot'
 BOT_ASSESSMENT_USERNAME = 'bot'
-from .constants import AI_MODEL
+from .constants import AI_MODEL, AI_MODEL_LINE
+from .latest_model import LatestModel
 MCP_URL = os.environ.get(
     'MCP_URL', 'http://127.0.0.1:8001/swf-monitor/mcp/'
 )
@@ -768,6 +769,23 @@ def _html_to_text(markup):
     return parser.text()
 
 
+# What every model request carries besides its conversation; a new model
+# release is taken once it accepts this (latest_model.py).
+REQUEST_FORM = {
+    "output_config": {"effort": "high"},
+    "betas": ["context-management-2025-06-27", "inline-tools-2026-09-15"],
+    "context_management": {
+        "edits": [{
+            "type": "clear_tool_uses_20250919",
+            "trigger": {"type": "input_tokens", "value": 80000},
+            "keep": {"type": "tool_uses", "value": 3},
+        }]
+    },
+}
+# Room for the model's thinking, which counts as output, and the reply.
+MAX_OUTPUT_TOKENS = 16000
+
+
 class PandaBot:
     """Mattermost bot that answers PanDA production questions via Claude.
 
@@ -784,6 +802,7 @@ class PandaBot:
         self.mcp_bearer_token = MCP_BEARER_TOKEN
 
         self.claude = anthropic.AsyncAnthropic()
+        self.model = LatestModel(self.claude, AI_MODEL_LINE, AI_MODEL, **REQUEST_FORM)
 
         self.driver = Driver({
             'url': self.mm_url,
@@ -835,7 +854,7 @@ class PandaBot:
         prompt = preamble
         if instructions:
             prompt += "\n" + instructions
-        return f"DISpatcher runtime model: {AI_MODEL}\n\n{prompt}"
+        return f"DISpatcher runtime model: {self.model.id}\n\n{prompt}"
 
     @staticmethod
     async def _git_version(repo_dir):
@@ -974,8 +993,7 @@ class PandaBot:
         except Exception:
             logger.exception(f"Failed to record DPID:{dpid}")
 
-    @staticmethod
-    def _stamp_bot_assessment_origin(tool_name, arguments):
+    def _stamp_bot_assessment_origin(self, tool_name, arguments):
         """Stamp bot-origin metadata before registering an AI assessment."""
         if tool_name != 'epic_register_ai_assessment':
             return arguments
@@ -989,14 +1007,14 @@ class PandaBot:
             'type': 'bot',
             'client': 'mattermost',
             'harness': 'bot',
-            'model': AI_MODEL,
+            'model': self.model.id,
         })
         data['origin'] = origin
         data['origin_type'] = 'bot'
-        data['origin_model'] = AI_MODEL
+        data['origin_model'] = self.model.id
 
         stamped['username'] = BOT_ASSESSMENT_USERNAME
-        stamped['ai'] = AI_MODEL
+        stamped['ai'] = self.model.id
         stamped['data'] = data
         return stamped
 
@@ -1585,7 +1603,7 @@ class PandaBot:
             tmp_path = convo_path + '.tmp'
             with open(tmp_path, 'w') as f:
                 json.dump({'conversation_id': conversation_id,
-                           'model': AI_MODEL,
+                           'model': self.model.id,
                            'turns': turns}, f)
             os.replace(tmp_path, convo_path)
         except OSError:
@@ -1886,7 +1904,7 @@ class PandaBot:
 
     @staticmethod
     def _clean_reply_boilerplate(reply: str) -> str:
-        """Remove bot-managed footers Haiku may echo from recent dialog."""
+        """Remove bot-managed footers the model may echo from recent dialog."""
         reply = reply or ''
         reply = reply.replace(NO_QUERY_WARN, "").replace(NO_CITE_WARN, "")
         reply = re.sub(r'\n*\*?\(tools (?:suggested|used):[^)]*\)\*?', '', reply)
@@ -2069,6 +2087,7 @@ class PandaBot:
         user_content = f"[Current date and time: {now}]\n{user_content}"
 
         messages.append({"role": "user", "content": user_content})
+        await self.model.refresh()
 
         reply = "Sorry, I encountered an error processing your question."
         exchange_dpids = []  # DPIDs generated in this exchange
@@ -2118,10 +2137,8 @@ class PandaBot:
 
             for _round in range(MAX_TOOL_ROUNDS):
                 response = await self.claude.beta.messages.create(
-                    # DO NOT change model without user approval
-                    model=AI_MODEL,
-                    max_tokens=4096,
-                    output_config={"effort": "high"},
+                    model=self.model.id,
+                    max_tokens=MAX_OUTPUT_TOKENS,
                     # Breakpoint on the system block caches tools+system
                     # together (prefix order: tools, system, messages).
                     # The old top-level cache_control marked the LAST
@@ -2132,17 +2149,7 @@ class PandaBot:
                              "cache_control": {"type": "ephemeral"}}],
                     tools=active_tools,
                     messages=messages,
-                    betas=["context-management-2025-06-27"],
-                    context_management={
-                        "edits": [{
-                            "type": "clear_tool_uses_20250919",
-                            "trigger": {
-                                "type": "input_tokens",
-                                "value": 80000,
-                            },
-                            "keep": {"type": "tool_uses", "value": 3},
-                        }]
-                    },
+                    **REQUEST_FORM,
                 )
                 logger.info(
                     f"Claude response: stop_reason={response.stop_reason} "
@@ -2153,7 +2160,8 @@ class PandaBot:
                     text_parts = [
                         b.text for b in response.content if b.type == "text"
                     ]
-                    reply = "\n".join(text_parts)
+                    reply = "\n".join(text_parts) or (
+                        f"No answer came back ({response.stop_reason}).")
                     break
 
                 # Tool use — append intermediate messages for this round
@@ -2161,6 +2169,7 @@ class PandaBot:
                     {"role": "assistant", "content": response.content}
                 )
                 tool_results = []
+                added_tools = []
                 for block in response.content:
                     if block.type != "tool_use":
                         continue
@@ -2174,7 +2183,7 @@ class PandaBot:
                             loaded = []
                             for tname in block.input.get('names', []):
                                 if tname in self._tool_registry and tname not in active_tool_names:
-                                    active_tools.append(self._tool_registry[tname])
+                                    added_tools.append(self._tool_registry[tname])
                                     active_tool_names.add(tname)
                                     loaded.append(tname)
                             result_text = json.dumps({
@@ -2227,6 +2236,14 @@ class PandaBot:
                 messages.append(
                     {"role": "user", "content": tool_results}
                 )
+                # A tool loaded on the way is announced in a message: the
+                # model's earlier thinking holds only while the request's
+                # own tool list stays as it was.
+                if added_tools:
+                    messages.append({"role": "system", "content": [
+                        {"type": "tool_addition",
+                         "tool": {"type": "tool_definition", "definition": t}}
+                        for t in added_tools]})
             else:
                 # Out of tool rounds — synthesize from what was learned
                 # instead of dead-ending the user. One final call with
@@ -2236,21 +2253,22 @@ class PandaBot:
                     "Please try a more specific question."
                 )
                 try:
-                    messages.append({"role": "user", "content": (
+                    # Into the last results message: a tool announcement
+                    # may follow it, and must stay the last message.
+                    tool_results.append({"type": "text", "text": (
                         "[Tool-call limit reached for this turn. Answer "
                         "now from what you have learned: state your "
                         "findings so far, what remains unverified, and "
                         "the next step you would take.]")})
                     response = await self.claude.beta.messages.create(
-                        # DO NOT change model without user approval
-                        model=AI_MODEL,
-                        max_tokens=4096,
-                        output_config={"effort": "high"},
+                        model=self.model.id,
+                        max_tokens=MAX_OUTPUT_TOKENS,
                         system=[{"type": "text", "text": system_with_catalog,
                                  "cache_control": {"type": "ephemeral"}}],
                         tools=active_tools,
                         tool_choice={"type": "none"},
                         messages=messages,
+                        **REQUEST_FORM,
                     )
                     synthesized = "".join(
                         b.text for b in response.content
