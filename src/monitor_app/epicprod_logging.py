@@ -996,6 +996,12 @@ ACTION_DEFAULTS = {
         'description': "Repair a task's attempt manifest from its submitted "
                        "input.",
     },
+    'accepted_loss': {
+        'sublevel': 'normal', 'live': True,
+        'description': "Undelivered jobs of a task given up on the record, "
+                       "or owed again (swf-epicprod pcs/accepted_loss.py): "
+                       "change, rows, events, reason.",
+    },
     'osg_direct_pilot_deployment': {
         'sublevel': 'normal', 'live': True,
         'description': "Direct OSG production pilots deployed and verified "
