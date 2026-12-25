@@ -181,7 +181,10 @@ export REQUESTS_CA_BUNDLE=/opt/swf-monitor/current/full-chain.pem
   states for finish. Finish (the PanDA finish command) stops a task while
   keeping completed output; the task ends `finished` and remains
   retryable — the kill command is deliberately not offered, since it
-  strands tasks in `aborted`. An aborted task is retried through PanDA's
+  strands tasks in `aborted`. The executor refuses to retry an Event Service
+  task where that would make events a second time, or where it cannot check
+  (`monitor_app/panda/es_retry.py`); the operation then ends `failed` with the
+  reason as its diagnostic. An aborted task is retried through PanDA's
   reactivation path (retry with new parameters, processed as incexec —
   the plain retry command refuses aborted); the executor selects the path
   by the task's observed state. A `retry_failures` request may carry
