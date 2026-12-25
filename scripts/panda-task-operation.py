@@ -18,6 +18,13 @@ a HEAD of the cache URL): every generated job would fail its pre-process
 download, so the retry is reported refused with a resubmit recommendation
 instead of being sent. --force-retry bypasses the guard.
 
+A failure retry of an Event Service task is also refused where it would make
+events a second time: a later attempt of the PCS task was given them, or PanDA
+no longer holds the record of what an aborted task made
+(monitor_app/panda/es_retry.py). It is refused too when that cannot be
+checked. --force-retry does not bypass this guard. An attempt increase needs
+no such check: PanDA accepts it for running tasks only.
+
 Reassign moves a task's remaining work to another queue (--site, --mode
 soft by default): JEDI kills the task's jobs not yet running, holding or
 transferring (code 51, closed/toreassign), sets the task's site, and
@@ -131,6 +138,23 @@ def _reopen_task_datasets(jedi_task_ids):
     return report
 
 
+def _es_retry_refusals(jedi_task_ids):
+    """{task: (kind, reason)} of the retries not to send because they would
+    make Event Service events twice; every task when that cannot be checked."""
+    try:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src"))
+        os.environ.setdefault("DJANGO_SETTINGS_MODULE", "swf_monitor_project.settings")
+        import django
+        django.setup()
+        from monitor_app.panda.es_retry import refusals
+        return {task: ("events_made_twice", reason)
+                for task, reason in refusals(jedi_task_ids).items()}
+    except Exception as exc:  # noqa: BLE001
+        reason = ("could not check whether the retry would make Event Service "
+                  f"events twice ({type(exc).__name__}: {exc}); nothing was sent")
+        return {task: ("events_not_checked", reason) for task in jedi_task_ids}
+
+
 def _merge_reopen_report(stdout_text, report):
     """Inject the reopen report into the doer's final JSON output line.
 
@@ -165,6 +189,7 @@ def _run_inside_pclient(args):
         "poll_interval": args.poll_interval,
         "send_interval": args.send_interval,
         "items": args.items,
+        "refused": getattr(args, "refused", None) or {},
         "force": bool(getattr(args, "force_retry", False)),
         "site": args.site,
         "mode": args.mode,
@@ -217,6 +242,7 @@ def _inside_pclient(payload_path):
             site=str(payload.get("site") or ""),
             mode=str(payload.get("mode") or "soft"),
             client=client,
+            refused=payload.get("refused") or {},
         )
         print(json.dumps(output, default=str))
         return 0
@@ -614,13 +640,16 @@ def _task_state_verified(operation, observed_status):
 def _run_batch_panda_operations(Client, operation, items, *, verify_timeout,
                                 poll_interval, send_interval,
                                 new_parameters=None, site="", mode="soft",
-                                client=None):
+                                client=None, refused=None):
     """Submit scalar commands with pacing, then verify on one shared clock.
 
     ``new_parameters`` (retry_failures only) are task parameters the retry
     changes, e.g. ramCount and walltime: PanDA merges them into the
     task's stored parameters and re-executes the task with them (its
-    reactivation path), for every task of the batch."""
+    reactivation path), for every task of the batch.
+
+    ``refused`` is {task: (kind, reason)} of the tasks to report refused and
+    send nothing for (``_es_retry_refusals``)."""
     actions = {
         "pause": Client.pauseTask,
         "resume": Client.resumeTask,
@@ -630,14 +659,17 @@ def _run_batch_panda_operations(Client, operation, items, *, verify_timeout,
         operation_id = str(item.get("operation_id") or "")
         jedi_task_id = int(item["jedi_task_id"])
         if operation == "retry_failures":
-            available, detail = _sandbox_available(Client, jedi_task_id)
-            if available is False:
+            kind, detail = (refused or {}).get(str(jedi_task_id)) or ("", "")
+            if not kind:
+                available, detail = _sandbox_available(Client, jedi_task_id)
+                kind = "sandbox_purged" if available is False else ""
+            if kind:
                 _log(f"ERROR: refused retry_failures on {jedi_task_id}: {detail}")
                 results.append({
                     "operation_id": operation_id,
                     "jedi_task_id": jedi_task_id,
                     "accepted": False, "verified": False,
-                    "observed_status": "", "refused": "sandbox_purged",
+                    "observed_status": "", "refused": kind,
                     "diagnostic": detail, "result": None,
                 })
                 continue
@@ -835,11 +867,23 @@ def main():
     else:
         args.new_parameters = None
 
-    args.reopen_report = None
+    args.reopen_report, args.refused = None, {}
     if args.operation in RETRY_OPERATIONS:
         ids = ([item.get("jedi_task_id") for item in args.items]
                if args.items else [args.jedi_task_id])
-        args.reopen_report = _reopen_task_datasets([i for i in ids if i])
+        ids = [int(i) for i in ids if i]
+        if args.operation == "retry_failures":
+            args.refused = {str(task): why for task, why in _es_retry_refusals(ids).items()}
+            if args.refused and not args.items:
+                kind, detail = args.refused[str(args.jedi_task_id)]
+                _log(f"ERROR: refused {args.operation} on {args.jedi_task_id}: {detail}")
+                print(json.dumps({
+                    "operation": args.operation, "jedi_task_id": args.jedi_task_id,
+                    "ok": False, "refused": kind, "diagnostic": detail, "result": None,
+                }))
+                return 1
+        sent = [i for i in ids if str(i) not in args.refused]
+        args.reopen_report = _reopen_task_datasets(sent) if sent else None
 
     return _run_inside_pclient(args)
 
