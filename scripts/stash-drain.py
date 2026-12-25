@@ -210,14 +210,21 @@ def load_state():
     return state
 
 
+def is_test(owes):
+    """Whether an output is a canary's or a trial's. One that will not
+    register is logged and counted apart (``tests_unregistered``): it is not
+    production, so it neither marks the pass partial nor raises the alarm."""
+    return str(owes).startswith('/TEST/')
+
+
 def given_up(state):
-    """The entries the drain no longer tries by itself: every attempt used
-    and not settled, whatever the last outcome (a retry by hand that met
-    no answer leaves ``deferred``). Exactly the entries ``due`` refuses
-    for the ceiling. Only a person brings one home (``--entry``); the
+    """The production entries the drain no longer tries by itself: every
+    attempt used and not settled, whatever the last outcome (a retry by
+    hand that met no answer leaves ``deferred``). Only a person brings one home (``--entry``); the
     alarm stash_given_up fires while any is listed here."""
     return [name for name, entry_state in state.items()
             if entry_state.get('outcome') not in SETTLED
+            and not is_test(entry_state.get('owes') or name)
             and int(entry_state.get('attempts') or 0) >= MAX_ATTEMPTS]
 
 
@@ -395,6 +402,10 @@ def register_all(entries, state, rse, summary, dry_run=False):
                 entry_state['home_at'] = now
                 summary['moved'] += 1
                 summary['home'].append(entry['owes'])
+            elif is_test(entry['owes']):
+                summary['tests_unregistered'] += 1
+                if outcome == 'missing':
+                    entry_state['missing_at'] = now
             elif outcome == 'deferred':
                 summary['deferred'].append({'stashed_as': name, 'owes': entry['owes'],
                                             'reason': reason})
@@ -455,7 +466,7 @@ def main():
     since = datetime.now(dt_timezone.utc) - timedelta(hours=args.hours)
     summary = {'entries': 0, 'catalogued': 0, 'missing_at_stash': 0,
                'jlab_reachable': None, 'rse': args.rse, 'moved': 0, 'home': [],
-               'deferred': [], 'failed': [], 'unanswered': 0,
+               'deferred': [], 'failed': [], 'unanswered': 0, 'tests_unregistered': 0,
                'dry_run': bool(args.dry_run)}
     state = load_state()
 

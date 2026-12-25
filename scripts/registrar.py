@@ -379,6 +379,7 @@ def main():
     since = datetime.now(dt_timezone.utc) - timedelta(hours=args.hours)
     summary = {'window_hours': args.hours, 'rse': args.rse, 'jobs': 0,
                'registered': [], 'deferred': [], 'undelivered': [], 'refused': [],
+               'tests_unregistered': 0,
                'skipped': 0, 'dry_run': bool(args.dry_run)}
 
     work = worklist(since, limit=args.limit)
@@ -435,6 +436,10 @@ def main():
                 _record_attempt(pandaid, did, outcome, reason)
             if outcome == 'registered' or outcome == 'would register':
                 summary['registered'].append(did)
+            elif did.startswith('/TEST/'):
+                # A canary's or a trial's output is not production: logged
+                # above and counted here, it does not mark the pass partial.
+                summary['tests_unregistered'] += 1
             elif outcome == 'undelivered':
                 summary['undelivered'].append({'did': did, 'reason': reason})
             elif outcome == 'refused':
