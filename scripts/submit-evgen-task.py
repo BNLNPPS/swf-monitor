@@ -531,6 +531,9 @@ def main():
                          "expiring dataset epic:/TEST/canary/<stamp>; nothing "
                          "is recorded on the PCS task (site-canary "
                          "IMPLEMENTATION.md, Payload canaries)")
+    ap.add_argument("--canary-priority", type=int, default=CANARY_TASK_PRIORITY,
+                    help="the canary's task priority; below the queue's production "
+                         "jobs, a test bound to its own pilots is left to them")
     ap.add_argument("--canary-queue", default="",
                     help="the PanDA queue a payload canary is sent to")
     ap.add_argument("--canary-row", type=int, default=0,
@@ -845,7 +848,7 @@ def main():
         # queue's scheduled canary went stale with it.
         spec.update(site=args.canary_queue, processingType='canary',
                     prodSourceLabel='test', userName='canary', nJobs=1,
-                    maxAttempt=1, skipScout=True, taskPriority=CANARY_TASK_PRIORITY)
+                    maxAttempt=1, skipScout=True, taskPriority=args.canary_priority)
         if args.canary_out_rse:
             spec['env'] = dict(spec.get('env') or {}, OUT_RSE=args.canary_out_rse)
             _log(f"canary outputs to {args.canary_out_rse}")
