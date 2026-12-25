@@ -25,7 +25,7 @@ MAINTENANCE = frozenset({
     'batch_log_capture', 'batch_log_learn', 'file_events_measure',
     'panda_sandbox_keepalive', 'es_closeout_cycle', 'system_status_refresh',
     'snapper_capture', 'rucio_snapshot_update', 'rucio_arrivals_sweep',
-    'delivery_daily_rebuild', 'campaign_progress_refresh',
+    'delivery_daily_rebuild', 'campaign_progress_refresh', 'earlier_tries',
 })
 # Kept off the channel, whoever asked and whatever the outcome (Torre's
 # approval on Poke, 2026-12-06): the live watch scored them as noise there.

@@ -134,7 +134,8 @@ def _api_get(base, path, query, token):
     req = urllib.request.Request(url)
     if token:
         req.add_header("Authorization", f"Token {token}")
-    with urllib.request.urlopen(req, timeout=30) as r:
+    # A rerun's spec lists every output dataset first.
+    with urllib.request.urlopen(req, timeout=180) as r:
         return r.read().decode()
 
 

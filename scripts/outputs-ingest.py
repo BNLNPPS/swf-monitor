@@ -56,7 +56,7 @@ POST_BATCH = int(os.environ.get('OUTPUTS_POST_BATCH', 2000))
 DEFAULT_HOURS = 48
 # A rerun's try in an output name, after the chunk and before a diverted
 # registration's mark (swf-epicprod docs/EPICPROD_PAYLOAD.md, item 33).
-TRY_MARK_RE = re.compile(r'(\.\d{4,})\.try\d+(?=(?:\.p\w+)?$)')
+TRY_MARK_RE = re.compile(r'(\.\d{4,}d?)\.try\d+(?=(?:\.p\w+)?$)')
 
 
 def _log(msg):

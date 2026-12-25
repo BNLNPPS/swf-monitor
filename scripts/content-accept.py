@@ -8,9 +8,9 @@ unit and how many events it carries; the JLab dataset states what it
 holds. Acceptance applies the reconciliation's corrections to one dataset:
 files that do not belong are detached from the dataset, the delivered
 output of each work unit is affirmed, and the sample's delivered event
-count becomes the sum of recorded counts. Acceptance never deletes: a
-detached file keeps its replica and expires under its own lifetime, so a
-mistaken acceptance costs storage and not data.
+count becomes the sum of recorded counts. A detached file is
+kept under a rule of its own for the hours of ``rerun_replaced_keep_hours``
+(48), in which a mistaken acceptance can be put right, then storage deletes it.
 
 One run, one dataset:
 
@@ -61,7 +61,6 @@ _spec_cv = importlib.util.spec_from_file_location(
 _cv = importlib.util.module_from_spec(_spec_cv)
 _spec_cv.loader.exec_module(_cv)
 
-RUCIO_SCOPE = _evgen.RUCIO_SCOPE
 EXIT_NOT_FOUND, EXIT_REFUSED, EXIT_RECORD, EXIT_RUCIO, EXIT_VERIFY = 2, 3, 4, 6, 7
 DETACH_BATCH = 100
 
@@ -146,18 +145,19 @@ def main():
             summary['error'] = e.msg if hasattr(e, 'msg') else str(e)
             print(json.dumps(summary))
             return EXIT_RUCIO
-        for start in range(0, len(plan['detach']), DETACH_BATCH):
-            batch = plan['detach'][start:start + DETACH_BATCH]
-            try:
-                client.detach_dids(scope=RUCIO_SCOPE, name=dataset,
-                                   dids=[{'scope': RUCIO_SCOPE, 'name': d} for d in batch])
-            except Exception as e:                            # noqa: BLE001
-                summary['error'] = f'detach_dids: {e}'
-                _log(f'ERROR: detach failed: {e}')
-                print(json.dumps(summary))
-                return EXIT_RUCIO
-            summary['detached'].extend(batch)
-            _log(f'detached {len(batch)} file(s) from {dataset}')
+        # Each keeps a rule of its own first: storage deletes at once a file
+        # that no rule holds.
+        from pcs.earlier_tries import take_out
+        from pcs.replaced_copies import Held, keep_seconds
+        try:
+            done = take_out(client, [Held(d, '', None, 0, None) for d in plan['detach']], keep_seconds(),
+                            _log, DETACH_BATCH, own='the accepted content', dataset=dataset)
+        except Exception as e:                                # noqa: BLE001
+            summary['error'] = f'taking files out: {e}'
+            _log(f'ERROR: taking files out failed: {e}')
+            print(json.dumps(summary))
+            return EXIT_RUCIO
+        _log(f'detached {done} file(s) from {dataset}')
         # The catalog is asked what the dataset holds now, never assumed.
         try:
             held = content_validation._dataset_files(dataset)
@@ -166,6 +166,7 @@ def main():
             print(json.dumps(summary))
             return EXIT_VERIFY
         still = [d for d in plan['detach'] if d in held]
+        summary['detached'] = [d for d in plan['detach'] if d not in held]
         if still:
             summary['error'] = f'{len(still)} file(s) still attached after detach'
             summary['still_attached'] = still[:20]
