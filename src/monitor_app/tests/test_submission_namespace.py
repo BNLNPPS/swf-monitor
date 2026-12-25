@@ -84,15 +84,17 @@ class SubmissionNamespaceTest(unittest.TestCase):
              {'rse_expression': 'JLAB-TAPE-SE', 'expires_at': None}]
     HELD = {'type': 'DATASET', 'open': True, 'expired_at': None}
 
-    def rerun(self, dids, rules=None, levels=('FULL', 'RECO'), env=None, **rerun):
+    def rerun(self, dids, rules=None, levels=('FULL', 'RECO'), env=None,
+              metadata=None, declared=None, **rerun):
         """The record, or the refusal, of a try 2 whose FULL and RECO
         datasets answer ``dids`` (None: absent)."""
         client = MagicMock(account='eicprod')
         client.get_did.side_effect = [DataIdentifierNotFound() if d is None else d for d in dids]
         client.list_did_rules.return_value = self.RULES if rules is None else rules
+        client.get_metadata.return_value = declared or {}
         self.client = client
         task = {'outDS': 'group.EIC.test.try2',
-                'outputs': [{'dataset': f'/{level}/v/c/dir', 'level': level} for level in levels],
+                'outputs': [{'dataset': f'/{level}/v/c/dir', 'level': level, 'metadata': metadata} for level in levels],
                 'env': dict({'OUT_RSE': 'EIC-XRD', 'EPICPROD_SWITCH_OUTPUT_TRY': '2'}, **(env or {})),
                 'rerun': dict({'try': 2, 'original_datasets': True,
                                'datasets': [f'epic:/{level}/v/c/dir' for level in levels]}, **rerun)}
@@ -127,8 +129,50 @@ class SubmissionNamespaceTest(unittest.TestCase):
     def test_rerun_refuses_names_without_its_try(self):
         for value in ('', '3'):
             self.refused('would not carry try 2', env={'EPICPROD_SWITCH_OUTPUT_TRY': value})
-        # A kept generated sample is named by its chunk alone.
-        self.refused('already used: epic:/EVGEN', dids=[self.HELD], levels=('EVGEN',))
+
+    def test_rerun_keeps_the_generated_sample(self):
+        # The same events whichever try makes them, so its names carry none.
+        for env in ({}, {'EPICPROD_SWITCH_OUTPUT_TRY': ''}):
+            record = self.rerun([self.HELD], levels=('EVGEN',), env=env)
+            self.assertEqual((record[0]['level'], record[0]['created']), ('EVGEN', False))
+        self.refused('not an open dataset', dids=[dict(self.HELD, open=False)], levels=('EVGEN',))
+
+    def test_rerun_refuses_a_rule_that_holds_nothing(self):
+        for state in ('SUSPENDED', 'WAITING_APPROVAL', 'INJECT'):
+            self.refused(rf'at JLAB-TAPE-SE; not in force: EIC-XRD \({state}\)',
+                         rules=[dict(self.RULES[0], state=state), dict(self.RULES[1], state='OK')])
+        for state in ('OK', 'REPLICATING', 'STUCK'):
+            self.rerun([self.HELD, self.HELD], rules=[dict(self.RULES[0], state=state)])
+
+    def test_rerun_refuses_a_dataset_made_another_way(self):
+        ours = {'software_release': '26.12.2-stable', 'geometry_config': 'epic_craterlake', 'is_background_mixed': False}
+        with patch('swf_epicprod.payload.register_to_rucio.validate_metadata'):
+            for theirs, reason in (
+                    ({'software_release': '26.12.1-stable'}, "software_release is '26.12.1-stable' there and '26.12.2-stable' here"),
+                    ({'geometry_config': 'epic_bic'}, 'geometry_config'), ({'is_background_mixed': True}, 'is_background_mixed')):
+                self.refused(reason, metadata=ours, declared=theirs)
+            # The same, in the catalog's own spelling, or not declared.
+            for theirs in ({'software_release': '26.12.2-stable', 'is_background_mixed': 'false'}, {}):
+                record = self.rerun([self.HELD, self.HELD], metadata=ours, declared=theirs)
+                self.assertFalse(any(r['created'] for r in record))
+
+    def test_a_failed_attempt_names_what_it_created(self):
+        client = MagicMock(account='eicprod')
+        client.get_did.side_effect = DataIdentifierNotFound()
+        client.add_dataset.side_effect = [None, RuntimeError('catalog gone')]
+        task = {'outDS': 'group.EIC.test', 'outputs': [
+            {'dataset': '/first', 'level': 'FULL'}, {'dataset': '/second', 'level': 'RECO'}]}
+        evgen = SimpleNamespace(RUCIO_SCOPE='epic', rucio_client=lambda: client)
+        with patch.object(submit, '_load_sibling', return_value=evgen), \
+             patch.object(submit, '_require_fresh_bnl_namespace'), \
+             self.assertRaisesRegex(RuntimeError, 'catalog gone'):
+            submit._precreate_outputs(task, SimpleNamespace(canary_stamp=None, trial=False))
+        args = SimpleNamespace(panda_tasks_id=7, swf_monitor_url='http://x', task_name='t', token='', owner='')
+        with patch.object(submit, '_api_post_json') as post:
+            submit._record_submission_failure(args, 'why', task)
+            submit._record_submission_failure(args, 'why')
+        self.assertEqual([[d['dataset'] for d in call.args[3]['output_datasets']] for call in post.call_args_list],
+                         [['epic:/first'], []])
 
     def test_rerun_refuses_a_dataset_that_would_not_hold_its_files(self):
         self.refused('not an open dataset', dids=[dict(self.HELD, open=False)])

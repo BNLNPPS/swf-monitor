@@ -199,6 +199,9 @@ def sync_expected_files_for_task(task, spec=None):
             'stage': item['stage'],
             'seq_number': item['seq_number'],
             'did_name': item['did_name'],
+            # Two tries of a chunk share a dataset and a place in the
+            # manifest; the file name tells them apart.
+            'lfn': item['lfn'],
         }
         defaults = {k: v for k, v in item.items() if k not in lookup}
         obj, _ = EpicProdFile.objects.update_or_create(

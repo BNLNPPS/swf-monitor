@@ -53,11 +53,12 @@ class RerunReplacesTest(unittest.TestCase):
             return json.load(f)
 
     def test_each_job_gets_its_own_rows_copies(self):
-        replaces = {'2': ['/RECO/a.0001', '/FULL/a.0001'], '12': ['/RECO/a.0011'], '1': ['/RECO/a.0000']}
+        replaces = {'2': ['/RECO/a.0001', '/FULL/a.0001'], '12': ['/RECO/a.0011']}
         path, spec = self.sandbox(replaces=replaces)
+        # Row 1 has none, and is the start of 12's number.
         for row in range(1, 13):
             self.assertEqual(self.given(path, row), replaces.get(str(row)))
-        self.assertEqual(submit._replaces_summary(spec), {'rows': 3, 'files': 4, 'keep_s': 172800})
+        self.assertEqual(submit._replaces_summary(spec), {'rows': 2, 'files': 3, 'keep_s': 172800})
 
     def test_nothing_to_replace_ships_nothing(self):
         for spec in ({}, {'replaces': {}}):

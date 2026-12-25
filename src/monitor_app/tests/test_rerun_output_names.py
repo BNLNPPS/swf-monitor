@@ -34,6 +34,11 @@ class RerunOutputNamesTest(unittest.TestCase):
         for stage in ('FULL', 'RECO', 'LOG'):
             self.assertEqual(rerun[stage]['dataset_name'], first[stage]['dataset_name'])
 
+    def test_event_service_closes(self):
+        for mark in ('', '.try2'):
+            self.assertEqual(ingest.segment_of(f'{BASE}/run001.6789012.0044{mark}.eicrecon.edm4eic.root'),
+                             'run001.6789012.0044')
+
     def test_both_tries_are_one_unit(self):
         for name in ('run001.0007.eicrecon.edm4eic.root', 'run001.0007.try2.eicrecon.edm4eic.root',
                      'run001.0007.try12.edm4hep.root'):

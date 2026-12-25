@@ -207,6 +207,8 @@ PAST_IMPORT_TIMEOUT = int(os.environ.get("EPICPROD_PAST_IMPORT_TIMEOUT", "600"))
 FILE_EVENTS_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "measure-file-events.py"
 FILE_EVENTS_TIMEOUT = int(os.environ.get("EPICPROD_FILE_EVENTS_TIMEOUT", "3600"))
 
+EARLIER_TRIES_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "take-out-earlier-tries.py"
+EARLIER_TRIES_TIMEOUT = 3600
 DELIVERY_DAILY_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "delivery-daily-rebuild.py"
 DELIVERY_DAILY_TIMEOUT = int(os.environ.get("EPICPROD_DELIVERY_DAILY_TIMEOUT", "3600"))
 REQUEST_SIZES_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "request-sizes-build.py"
@@ -432,7 +434,7 @@ class EpicProdOpsAgent(BaseAgent):
                    "sync_epicprod_inventory", "refresh_system_status",
                    "capture_system_snap",
                    "rucio_arrivals_sweep", "epic_prod_past_import",
-                   "file_events_measure", "delivery_daily_rebuild",
+                   "file_events_measure", "delivery_daily_rebuild", "earlier_tries",
                    "request_sizes_build",
                    "storage_door_cycle",
                    "batch_log_capture", "batch_log_learn",
@@ -1783,6 +1785,9 @@ class EpicProdOpsAgent(BaseAgent):
             # ('questionnaire_automatch', self._do_questionnaire_automatch),
             ('questionnaire_match_update', self._do_questionnaire_match_update),
             ('campaign_progress_refresh', self._do_campaign_progress_refresh),
+            # Before the delivered record is built, so a sample made again is
+            # counted by its new files alone from that build on.
+            ('earlier_tries', self._do_earlier_tries),
             ('file_events_measure', self._do_file_events_measure),
             ('delivery_daily_rebuild', self._do_delivery_daily_rebuild),
             ('request_sizes_build', self._do_request_sizes_build),
@@ -3302,6 +3307,38 @@ class EpicProdOpsAgent(BaseAgent):
                              username=str(m.get('created_by') or ''),
                              sublevel='low', live_default=False,
                              summary=counts or 'capture complete')
+
+    def _handle_earlier_tries(self, m):
+        """Take the files a rerun has replaced out of their datasets now;
+        normally a catalog_sync chain step."""
+        self.run_in_background(
+            self._do_earlier_tries, m,
+            dedup_key="earlier_tries", label="earlier_tries")
+
+    def _do_earlier_tries(self, m):
+        """Take out of the original datasets the files of earlier tries that
+        a rerun has replaced and its jobs did not take out themselves
+        (swf-epicprod EPICPROD_RETRIES.md, Where a rerun writes). Nothing
+        is done while the setting rerun_original_datasets is off."""
+        username = str(m.get('created_by') or '')
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run([sys.executable, str(EARLIER_TRIES_SCRIPT), '--execute'],
+                               capture_output=True, text=True, timeout=EARLIER_TRIES_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self._log_action('earlier_tries', t0, outcome='timeout',
+                             reason=f'timed out after {EARLIER_TRIES_TIMEOUT}s', username=username,
+                             sublevel='low', live_default=False, level=logging.ERROR)
+            return
+        lines = (p.stdout or '').splitlines()
+        for line in lines + (p.stderr or '').splitlines():
+            self.logger.info(f"  earlier-tries: {line}")
+        summary = next((line[len('SUMMARY '):] for line in reversed(lines) if line.startswith('SUMMARY ')), '')
+        failed = p.returncode != 0
+        self._log_action('earlier_tries', t0, outcome='error' if failed else 'ok',
+                         reason=self._derive_reason(p) if failed else '', username=username,
+                         sublevel='low', live_default=False,
+                         level=logging.ERROR if failed else logging.INFO, summary=summary)
 
     def _handle_delivery_daily_rebuild(self, m):
         """Run the daily delivery-record rebuild off the receiver thread —

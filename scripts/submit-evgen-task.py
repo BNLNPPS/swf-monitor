@@ -461,6 +461,12 @@ def _require_fresh_bnl_namespace(spec):
             raise RuntimeError(f"BNL Rucio log name already used: {op.RUCIO_SCOPE}:{first}")
 
 
+# Rules that hold no file: suspended, or waiting for someone or for injection.
+IDLE_RULE_STATES = ('SUSPENDED', 'WAITING_APPROVAL', 'INJECT')
+# What a dataset's metadata says of how all its files were made.
+SAME_IN_EVERY_TRY = ('software_release', 'geometry_config', 'is_background_mixed')
+
+
 def _refuse_occupied(client, scope, out, did, spec, rse):
     """Raise unless the existing dataset ``did`` is one this rerun may
     register into: PCS sent the rerun into the original datasets (the
@@ -471,25 +477,40 @@ def _refuse_occupied(client, scope, out, did, spec, rse):
     The dataset must also hold what the jobs will write: open, not
     expiring, with a lasting rule at the storage they write to. A rule is
     not added for them here, since it would copy the whole dataset there.
+    And it must describe it: the release, the geometry and the background
+    mixing the dataset declares are those of these jobs. A generated sample
+    is the same whichever try registers it, so its dataset is kept as it is.
     """
     name = str(out['dataset'])
     rerun = spec.get('rerun') or {}
     own = bool(rerun.get('original_datasets')) and f"{scope}:{name}" in (rerun.get('datasets') or [])
-    if not own or out.get('level') not in ('FULL', 'RECO'):
+    if not own or out.get('level') not in ('FULL', 'RECO', 'EVGEN'):
         raise RuntimeError(f"JLab Rucio name already used: {scope}:{name}")
     where = f"rerun into {scope}:{name} refused"
     marked = str((spec.get('env') or {}).get('EPICPROD_SWITCH_OUTPUT_TRY') or '')
-    if not marked or marked != str(rerun.get('try')):
+    if out['level'] != 'EVGEN' and (not marked or marked != str(rerun.get('try'))):
         raise RuntimeError(f"{where}: its file names would not carry try {rerun.get('try')}")
     if str(did.get('type')) != 'DATASET' or not did.get('open'):
         raise RuntimeError(f"{where}: it is not an open dataset")
     if did.get('expired_at'):
         raise RuntimeError(f"{where}: it expires at {did['expired_at']}")
-    lasting = sorted({str(r['rse_expression']) for r in client.list_did_rules(scope, name)
-                      if not r.get('expires_at')})
-    if rse not in lasting:
+    lasting = [r for r in client.list_did_rules(scope, name) if not r.get('expires_at')]
+    working = sorted({str(r['rse_expression']) for r in lasting if r.get('state') not in IDLE_RULE_STATES})
+    if rse not in working:
+        idle = sorted({f"{r['rse_expression']} ({r['state']})" for r in lasting
+                       if r.get('state') in IDLE_RULE_STATES})
         raise RuntimeError(f"{where}: the jobs write to {rse}, and its lasting rules are at "
-                           f"{', '.join(lasting) or 'no storage'}")
+                           f"{', '.join(working) or 'no storage'}"
+                           + (f"; not in force: {', '.join(idle)}" if idle else ''))
+    if out.get('metadata'):
+        declared = client.get_metadata(scope, name, plugin='ALL')
+        differ = [f"{key} is {declared[key]!r} there and {out['metadata'][key]!r} here"
+                  for key in SAME_IN_EVERY_TRY
+                  if declared.get(key) is not None and out['metadata'].get(key) is not None
+                  and str(declared[key]).lower() != str(out['metadata'][key]).lower()]
+        if differ:
+            raise RuntimeError(f"{where}: {'; '.join(differ)}. Files of both would share one dataset; "
+                               "a different setup is a new edition of the sample")
 
 
 def _precreate_outputs(spec, args):
@@ -522,7 +543,9 @@ def _precreate_outputs(spec, args):
             continue
         _refuse_occupied(client, scope, out, did, spec, rse)
         kept.add(name)
-    record = []
+    # On the spec from the start: a creation that fails part way leaves the
+    # datasets before it, which the attempt's record then names.
+    record = spec['output_datasets'] = []
     for out in outputs:
         name = str(out['dataset'])
         if name in kept:
@@ -546,7 +569,9 @@ def _precreate_outputs(spec, args):
     return record
 
 
-def _record_submission_failure(args, reason):
+def _record_submission_failure(args, reason, spec=None):
+    """Record the failed attempt, with the output datasets it had created:
+    the next attempt of the task finds them its own."""
     if not args.panda_tasks_id or not args.swf_monitor_url:
         return
     try:
@@ -554,7 +579,8 @@ def _record_submission_failure(args, reason):
             args.swf_monitor_url,
             "/pcs/api/prod-tasks/record-submission-failure/",
             {"name": args.task_name},
-            {"panda_tasks_id": args.panda_tasks_id, "reason": reason},
+            {"panda_tasks_id": args.panda_tasks_id, "reason": reason,
+             "output_datasets": [d for d in (spec or {}).get('output_datasets') or [] if d.get('created')]},
             args.token,
             owner=args.owner,
         )
@@ -1187,7 +1213,7 @@ def main():
             spec['output_datasets'] = _precreate_outputs(spec, args)
         except Exception as e:                                    # noqa: BLE001
             _log(f"ERROR: output datasets not created: {e}")
-            _record_submission_failure(args, f"output datasets not created: {e}")
+            _record_submission_failure(args, f"output datasets not created: {e}", spec)
             return 8
 
     # 3. Assemble the sandbox.
@@ -1196,7 +1222,7 @@ def main():
                                     payload_dir=payload_override, token_path=token_path)
     except Exception as e:
         _log(f"ERROR: could not assemble sandbox: {e}")
-        _record_submission_failure(args, f"could not assemble sandbox: {e}")
+        _record_submission_failure(args, f"could not assemble sandbox: {e}", spec)
         return 3
     _log(f"sandbox: {workdir}")
 
@@ -1212,21 +1238,21 @@ def main():
                            text=True, timeout=args.timeout)
     except subprocess.TimeoutExpired:
         _log(f"ERROR: submission timed out after {args.timeout}s")
-        _record_submission_failure(args, f"submission timed out after {args.timeout}s")
+        _record_submission_failure(args, f"submission timed out after {args.timeout}s", spec)
         return 4
     out = (p.stdout or "") + (p.stderr or "")
     for line in out.splitlines():
         _log(f"  evgen-submit: {line}")
     if p.returncode != 0:
         _log(f"ERROR: kernel exited rc={p.returncode}")
-        _record_submission_failure(args, f"kernel exited rc={p.returncode}")
+        _record_submission_failure(args, f"kernel exited rc={p.returncode}", spec)
         return 5
 
     # 5. Parse the JEDI task ID.
     m = JEDITASKID_RE.search(out)
     if not m:
         _log("ERROR: submission succeeded but no jediTaskID in output")
-        _record_submission_failure(args, "submission succeeded but no jediTaskID in output")
+        _record_submission_failure(args, "submission succeeded but no jediTaskID in output", spec)
         return 6
     jedi_task_id = int(m.group(1))
     _log(f"SUBMITTED {args.task_name} -> jediTaskID={jedi_task_id}")
@@ -1255,6 +1281,8 @@ def main():
                 body["output_datasets"] = spec["output_datasets"]
             if spec.get("replaces"):
                 body["replaces"] = _replaces_summary(spec)
+            if spec.get("rerun"):
+                body["rerun"] = spec["rerun"]
             if spec.get("csvRows"):
                 # The rows this attempt runs, recorded compactly on the
                 # PandaTasks row (pcs/manifests.py): what a later residual
