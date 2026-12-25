@@ -134,7 +134,8 @@ def _api_get(base, path, query, token):
     req = urllib.request.Request(url)
     if token:
         req.add_header("Authorization", f"Token {token}")
-    with urllib.request.urlopen(req, timeout=30) as r:
+    # A rerun's spec lists every output dataset first.
+    with urllib.request.urlopen(req, timeout=180) as r:
         return r.read().decode()
 
 
@@ -271,6 +272,14 @@ def _payload_from_ref(ref, dest):
     return payload_dir, commit
 
 
+def _replaces_summary(spec):
+    """What the submission's jobs are told to take out of the original
+    datasets, counted: rows, files, and the seconds a copy is kept."""
+    replaces = spec.get('replaces') or {}
+    return {'rows': len(replaces), 'files': sum(len(names) for names in replaces.values()),
+            'keep_s': int((spec.get('env') or {}).get('EPICPROD_SWITCH_REPLACED_KEEP_S') or 0)}
+
+
 def _assemble_sandbox(spec, root, payload_dir=None, token_path=None):
     """Build the submission dir: spec.json + a sandbox/ holding the worker-facing
     files (manifest, env, dispatcher, payload). Returns the submission dir path.
@@ -290,6 +299,16 @@ def _assemble_sandbox(spec, root, payload_dir=None, token_path=None):
     # One-row-per-job manifest (file,ext,nevents,ichunk).
     with open(os.path.join(sandbox, f"{csv_base}.csv"), "w") as f:
         f.write("\n".join(spec['csvRows']) + "\n")
+
+    # The earlier copies a rerun into the original datasets replaces, one
+    # line per manifest row that replaces any: the row's number and its DID
+    # names (swf-epicprod pcs/replaced_copies.py). A job gets its own line.
+    replaces = spec.get('replaces') or {}
+    if replaces:
+        with open(os.path.join(sandbox, f"{csv_base}.replaces"), "w") as f:
+            for number in sorted(replaces, key=int):
+                f.write(f"{number}\t{json.dumps(replaces[number])}\n")
+        _log(f"replaces {_replaces_summary(spec)}")
 
     # environment-*.sh — the payload run.sh sources it by glob.
     env = dict(spec.get('env') or {})
@@ -443,11 +462,63 @@ def _require_fresh_bnl_namespace(spec):
             raise RuntimeError(f"BNL Rucio log name already used: {op.RUCIO_SCOPE}:{first}")
 
 
+# What a dataset's metadata says of how all its files were made.
+SAME_IN_EVERY_TRY = ('software_release', 'geometry_config', 'is_background_mixed')
+
+
+def _refuse_occupied(client, scope, out, did, spec, rse):
+    """Raise unless the existing dataset ``did`` is one this rerun may
+    register into: PCS sent the rerun into the original datasets (the
+    spec's ``rerun``, swf-epicprod docs/EPICPROD_RETRIES.md, Where a rerun
+    writes), names this one as the task's own, and the job puts the try in
+    the names of this level's files.
+
+    The dataset must also hold what the jobs will write: open, not
+    expiring, with a lasting rule at the storage they write to. A rule is
+    not added for them here, since it would copy the whole dataset there:
+    PCS gives such a rerun FULL and RECO datasets of its own, and this
+    catches a rule that changed since.
+    And it must describe it: the release, the geometry and the background
+    mixing the dataset declares are those of these jobs. A generated sample
+    is the same whichever try registers it, so its dataset is kept as it is.
+    """
+    name = str(out['dataset'])
+    rerun = spec.get('rerun') or {}
+    own = bool(rerun.get('original_datasets')) and f"{scope}:{name}" in (rerun.get('datasets') or [])
+    if not own or out.get('level') not in ('FULL', 'RECO', 'EVGEN'):
+        raise RuntimeError(f"JLab Rucio name already used: {scope}:{name}")
+    where = f"rerun into {scope}:{name} refused"
+    marked = str((spec.get('env') or {}).get('EPICPROD_SWITCH_OUTPUT_TRY') or '')
+    if out['level'] != 'EVGEN' and (not marked or marked != str(rerun.get('try'))):
+        raise RuntimeError(f"{where}: its file names would not carry try {rerun.get('try')}")
+    if str(did.get('type')) != 'DATASET' or not did.get('open'):
+        raise RuntimeError(f"{where}: it is not an open dataset")
+    if did.get('expired_at'):
+        raise RuntimeError(f"{where}: it expires at {did['expired_at']}")
+    from swf_epicprod.output_datasets import lasting_storage
+    working, idle = lasting_storage(list(client.list_did_rules(scope, name)))
+    if rse not in working:
+        raise RuntimeError(f"{where}: the jobs write to {rse}, and its lasting rules are at "
+                           f"{', '.join(working) or 'no storage'}"
+                           + (f"; not in force: {', '.join(idle)}" if idle else ''))
+    if out.get('metadata'):
+        declared = client.get_metadata(scope, name, plugin='ALL')
+        differ = [f"{key} is {declared[key]!r} there and {out['metadata'][key]!r} here"
+                  for key in SAME_IN_EVERY_TRY
+                  if declared.get(key) is not None and out['metadata'].get(key) is not None
+                  and str(declared[key]).lower() != str(out['metadata'][key]).lower()]
+        if differ:
+            raise RuntimeError(f"{where}: {'; '.join(differ)}. Files of both would share one dataset; "
+                               "a different setup is a new edition of the sample")
+
+
 def _precreate_outputs(spec, args):
     """Refuse occupied namespaces before creating fresh JLab output datasets.
 
-    All metadata and both catalogs are checked before the first creation.
-    Catalog errors fail closed; existing datasets are never amended here.
+    A rerun into the original datasets of its own task keeps those that
+    exist (``_refuse_occupied``) and creates the rest. All metadata and
+    both catalogs are checked before the first creation. Catalog errors
+    fail closed; existing datasets are never amended here.
     """
     outputs = _outputs_to_create(spec, args)
     if not outputs:
@@ -460,18 +531,28 @@ def _precreate_outputs(spec, args):
     lifetime = _output_lifetime_s(spec, args)
     client = evgen.rucio_client()
     _require_fresh_bnl_namespace(spec)
+    kept = set()
     for out in outputs:
         if out.get('metadata'):
             validate_metadata(out['metadata'])
         name = str(out['dataset'])
         try:
-            client.get_did(scope, name)
+            did = client.get_did(scope, name)
         except DataIdentifierNotFound:
             continue
-        raise RuntimeError(f"JLab Rucio name already used: {scope}:{name}")
-    record = []
+        _refuse_occupied(client, scope, out, did, spec, rse)
+        kept.add(name)
+    # On the spec from the start: a creation that fails part way leaves the
+    # datasets before it, which the attempt's record then names.
+    record = spec['output_datasets'] = []
     for out in outputs:
         name = str(out['dataset'])
+        if name in kept:
+            record.append(dict(dataset=f"{scope}:{name}", level=out.get('level'), rse=rse,
+                               created=False, rule='kept', metadata='kept'))
+            _log(f"output dataset {scope}:{name}: the task's own, kept with its rule and metadata; "
+                 f"files carry try {spec['rerun']['try']}")
+            continue
         meta = out.get('metadata') or None
         rule = {'account': client.account, 'copies': 1, 'rse_expression': rse,
                 'grouping': 'DATASET', 'lifetime': lifetime}
@@ -487,7 +568,9 @@ def _precreate_outputs(spec, args):
     return record
 
 
-def _record_submission_failure(args, reason):
+def _record_submission_failure(args, reason, spec=None):
+    """Record the failed attempt, with the output datasets it had created:
+    the next attempt of the task finds them its own."""
     if not args.panda_tasks_id or not args.swf_monitor_url:
         return
     try:
@@ -495,7 +578,8 @@ def _record_submission_failure(args, reason):
             args.swf_monitor_url,
             "/pcs/api/prod-tasks/record-submission-failure/",
             {"name": args.task_name},
-            {"panda_tasks_id": args.panda_tasks_id, "reason": reason},
+            {"panda_tasks_id": args.panda_tasks_id, "reason": reason,
+             "output_datasets": [d for d in (spec or {}).get('output_datasets') or [] if d.get('created')]},
             args.token,
             owner=args.owner,
         )
@@ -1131,7 +1215,7 @@ def main():
             spec['output_datasets'] = _precreate_outputs(spec, args)
         except Exception as e:                                    # noqa: BLE001
             _log(f"ERROR: output datasets not created: {e}")
-            _record_submission_failure(args, f"output datasets not created: {e}")
+            _record_submission_failure(args, f"output datasets not created: {e}", spec)
             return 8
 
     # 3. Assemble the sandbox.
@@ -1140,7 +1224,7 @@ def main():
                                     payload_dir=payload_override, token_path=token_path)
     except Exception as e:
         _log(f"ERROR: could not assemble sandbox: {e}")
-        _record_submission_failure(args, f"could not assemble sandbox: {e}")
+        _record_submission_failure(args, f"could not assemble sandbox: {e}", spec)
         return 3
     _log(f"sandbox: {workdir}")
 
@@ -1156,21 +1240,21 @@ def main():
                            text=True, timeout=args.timeout)
     except subprocess.TimeoutExpired:
         _log(f"ERROR: submission timed out after {args.timeout}s")
-        _record_submission_failure(args, f"submission timed out after {args.timeout}s")
+        _record_submission_failure(args, f"submission timed out after {args.timeout}s", spec)
         return 4
     out = (p.stdout or "") + (p.stderr or "")
     for line in out.splitlines():
         _log(f"  evgen-submit: {line}")
     if p.returncode != 0:
         _log(f"ERROR: kernel exited rc={p.returncode}")
-        _record_submission_failure(args, f"kernel exited rc={p.returncode}")
+        _record_submission_failure(args, f"kernel exited rc={p.returncode}", spec)
         return 5
 
     # 5. Parse the JEDI task ID.
     m = JEDITASKID_RE.search(out)
     if not m:
         _log("ERROR: submission succeeded but no jediTaskID in output")
-        _record_submission_failure(args, "submission succeeded but no jediTaskID in output")
+        _record_submission_failure(args, "submission succeeded but no jediTaskID in output", spec)
         return 6
     jedi_task_id = int(m.group(1))
     _log(f"SUBMITTED {args.task_name} -> jediTaskID={jedi_task_id}")
@@ -1197,6 +1281,10 @@ def main():
                 # The datasets created for this submission: the explicit
                 # Rucio reference of its outputs, written at submission.
                 body["output_datasets"] = spec["output_datasets"]
+            if spec.get("replaces"):
+                body["replaces"] = _replaces_summary(spec)
+            if spec.get("rerun"):
+                body["rerun"] = spec["rerun"]
             if spec.get("csvRows"):
                 # The rows this attempt runs, recorded compactly on the
                 # PandaTasks row (pcs/manifests.py): what a later residual
