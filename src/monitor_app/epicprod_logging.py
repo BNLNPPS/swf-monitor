@@ -147,6 +147,13 @@ ACTION_DEFAULTS = {
                        "running Event Service jobs of the listed queues: "
                        "jobs, quiet, closed, failed.",
     },
+    'dataset_check': {
+        'sublevel': 'low', 'live': False,
+        'description': "One pass over the output datasets of ended production "
+                       "tasks against the jobs they were submitted to run "
+                       "(swf-epicprod pcs/dataset_check.py): checked, tasks, "
+                       "unsound, unread. The dataset_content alarm names them.",
+    },
     'worker_record_capture': {
         'sublevel': 'low', 'live': False,
         'description': "One pass copying the NERSC queues' harvester worker "

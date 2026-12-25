@@ -44,6 +44,7 @@ EXIT_READINGS = {
     78: 'payload Rucio output registration failure',
     90: 'storage token refused at job start (CILogon)',
     91: 'storage token refused at upload (CILogon)',
+    93: 'job already closed by PanDA at registration',
     65: 'payload validation failure',
 }
 

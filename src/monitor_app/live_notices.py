@@ -23,7 +23,7 @@ MAINTENANCE = frozenset({
     'stash_drain', 'storage_sweep', 'storage_door_cycle', 'log_rescue', 'log_grant',
     'registrar', 'report_sweep', 'node_measure_ingest', 'harvester_stdout_capture',
     'batch_log_capture', 'batch_log_learn', 'file_events_measure',
-    'panda_sandbox_keepalive', 'es_closeout_cycle', 'system_status_refresh',
+    'panda_sandbox_keepalive', 'es_closeout_cycle', 'dataset_check', 'system_status_refresh',
     'snapper_capture', 'rucio_snapshot_update', 'rucio_arrivals_sweep',
     'delivery_daily_rebuild', 'campaign_progress_refresh',
 })
@@ -56,7 +56,7 @@ BOARD_LABELS = {
     'system_status_refresh': 'System status refresh', 'report_sweep': 'Report sweep',
     'log_rescue': 'Log rescue', 'catalog_sync': 'Catalog sync',
     'payload_log_fetch': 'Payload log fetch', 'declared_state_sync': 'Declared state',
-    'es_closeout_cycle': 'ES close-out', 'snapper_capture': 'Snapper capture',
+    'es_closeout_cycle': 'ES close-out', 'dataset_check': 'Dataset check', 'snapper_capture': 'Snapper capture',
     'file_events_measure': 'File events', 'credential_expiry_check': 'Credential expiry',
     'panda_sandbox_keepalive': 'Sandbox keepalive',
     'osg_throttle': 'OSG throttle',

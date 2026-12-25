@@ -83,6 +83,10 @@ Capabilities:
                        record has gone quiet is credited and finished
                        (five-minutely; swf-epicprod swf_epicprod/es_closeout.py,
                        docs/NODE_EVENT_DISPATCHER.md, Preemption).
+  dataset_check      — the output datasets of ended tasks against the jobs
+                       the tasks were submitted to run: missing, doubled,
+                       without a file (hourly; swf-epicprod
+                       pcs/dataset_check.py, docs/EPICPROD_VALIDATION.md).
   cric_declared_state — the declared record from CRIC: the PanDA queue
                        status rules, the DDM endpoint status rules and the
                        downtime windows of the EIC queues, endpoints and
@@ -294,6 +298,8 @@ NODE_GUARD_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "node-g
 # The preemption close-out: a PanDA DB read, a store read per running Event
 # Service job at the listed queues, and the PanDA client step for the quiet
 # ones (its own 180 s bound inside).
+DATASET_CHECK_TIMEOUT = int(os.environ.get("EPICPROD_DATASET_CHECK_TIMEOUT", "1200"))
+DATASET_CHECK_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "dataset-check.py"
 ES_CLOSEOUT_TIMEOUT = int(os.environ.get("EPICPROD_ES_CLOSEOUT_TIMEOUT", "240"))
 ES_CLOSEOUT_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "es-closeout-cycle.py"
 # The declared record from CRIC: four bounded CRIC reads with the proxy
@@ -439,7 +445,7 @@ class EpicProdOpsAgent(BaseAgent):
                    "segfault_inventory", "segfault_dig", "segfault_study", "segfault_notice", "segfault_package",
                    "segfault_diagnose", "segfault_diagnosis_completed",
                    "report_sweep", "outputs_ingest", "registrar",
-                   "content_validate", "content_accept", "stash_drain", "log_grant",
+                   "content_validate", "content_accept", "dataset_check", "stash_drain", "log_grant",
                    "log_rescue",
                    "node_measure_ingest", "dataset_definitions_sweep",
                    "storage_sweep", "campaign_config_propose",
@@ -3866,6 +3872,43 @@ class EpicProdOpsAgent(BaseAgent):
                              live_default=True, level=logging.ERROR)
             return
         self.logger.info("PRODOPS es_closeout_cycle done")
+
+    def _handle_dataset_check(self, m):
+        """The ended tasks' output datasets against their jobs (swf-epicprod
+        pcs/dataset_check.py): hourly by cron enqueue, directly invokable.
+        Deduped so a slow check is never doubled."""
+        self.run_in_background(
+            self._do_dataset_check, m,
+            dedup_key="dataset_check", label="dataset_check")
+
+    def _do_dataset_check(self, m):
+        """Run the dataset-check doer. Its findings are the dataset_content
+        alarm's to raise; the action record says what the run read."""
+        username = str(m.get('created_by') or 'dataset-check')
+        t0 = time.monotonic()
+        try:
+            p = subprocess.run([sys.executable, str(DATASET_CHECK_SCRIPT)],
+                               capture_output=True, text=True, timeout=DATASET_CHECK_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            self.logger.error(f"PRODOPS dataset_check TIMEOUT after {DATASET_CHECK_TIMEOUT}s")
+            self._log_action('dataset_check', t0, outcome='timeout',
+                             reason=f'timed out after {DATASET_CHECK_TIMEOUT}s',
+                             username=username, sublevel='normal',
+                             live_default=True, level=logging.ERROR)
+            return
+        for line in (p.stdout or "").splitlines() + (p.stderr or "").splitlines():
+            self.logger.info(f"  dataset-check: {line}")
+        if p.returncode != 0:
+            self.logger.error(f"PRODOPS dataset_check FAILED rc={p.returncode}")
+            self._log_action('dataset_check', t0, outcome='error', reason=self._derive_reason(p),
+                             username=username, sublevel='normal',
+                             live_default=True, level=logging.ERROR)
+            return
+        summary = next((json.loads(line[len('SUMMARY '):]) for line in reversed(p.stdout.splitlines())
+                        if line.startswith('SUMMARY ')), {})
+        self._log_action('dataset_check', t0, outcome='ok', username=username,
+                         sublevel='low', live_default=False, **summary)
+        self.logger.info("PRODOPS dataset_check done")
 
     def _handle_cric_declared_state(self, m):
         """The declared record from CRIC (swf-epicprod
