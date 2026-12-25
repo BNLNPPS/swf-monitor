@@ -462,8 +462,6 @@ def _require_fresh_bnl_namespace(spec):
             raise RuntimeError(f"BNL Rucio log name already used: {op.RUCIO_SCOPE}:{first}")
 
 
-# Rules that hold no file: suspended, or waiting for someone or for injection.
-IDLE_RULE_STATES = ('SUSPENDED', 'WAITING_APPROVAL', 'INJECT')
 # What a dataset's metadata says of how all its files were made.
 SAME_IN_EVERY_TRY = ('software_release', 'geometry_config', 'is_background_mixed')
 
@@ -477,7 +475,9 @@ def _refuse_occupied(client, scope, out, did, spec, rse):
 
     The dataset must also hold what the jobs will write: open, not
     expiring, with a lasting rule at the storage they write to. A rule is
-    not added for them here, since it would copy the whole dataset there.
+    not added for them here, since it would copy the whole dataset there:
+    PCS gives such a rerun FULL and RECO datasets of its own, and this
+    catches a rule that changed since.
     And it must describe it: the release, the geometry and the background
     mixing the dataset declares are those of these jobs. A generated sample
     is the same whichever try registers it, so its dataset is kept as it is.
@@ -495,11 +495,9 @@ def _refuse_occupied(client, scope, out, did, spec, rse):
         raise RuntimeError(f"{where}: it is not an open dataset")
     if did.get('expired_at'):
         raise RuntimeError(f"{where}: it expires at {did['expired_at']}")
-    lasting = [r for r in client.list_did_rules(scope, name) if not r.get('expires_at')]
-    working = sorted({str(r['rse_expression']) for r in lasting if r.get('state') not in IDLE_RULE_STATES})
+    from swf_epicprod.output_datasets import lasting_storage
+    working, idle = lasting_storage(list(client.list_did_rules(scope, name)))
     if rse not in working:
-        idle = sorted({f"{r['rse_expression']} ({r['state']})" for r in lasting
-                       if r.get('state') in IDLE_RULE_STATES})
         raise RuntimeError(f"{where}: the jobs write to {rse}, and its lasting rules are at "
                            f"{', '.join(working) or 'no storage'}"
                            + (f"; not in force: {', '.join(idle)}" if idle else ''))
