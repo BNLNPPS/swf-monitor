@@ -138,6 +138,19 @@ its waiting and running jobs, and its pilots (Harvester workers of the last
 2026-12-18, the failing-pilots rule raises four times, each a queue that
 took no pilots.
 
+## Output datasets of ended tasks
+
+The `dataset_content` detector raises one event per ended production task whose
+output datasets do not hold exactly one file for each of its jobs: a job's file
+is missing, a job has two, an entry has no file on any storage, or a file
+belongs to no job. It reads the cached product `dataset_check`, written hourly
+by the operations agent (swf-epicprod `docs/EPICPROD_VALIDATION.md`, Dataset
+check), and raises nothing of its own beyond it. An event clears at the first
+check that finds the task sound.
+
+One further event, `dataset_content:stopped`, is raised when the check has not
+run for `max_age_hours` (3).
+
 ## Certificate expiry
 
 The `tls_cert_expiry` detector raises a ping for a host certificate that is
