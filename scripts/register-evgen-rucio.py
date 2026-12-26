@@ -8,11 +8,14 @@ the JLab production door, takes each file's size and adler32 from the door
 (``xrdfs query checksum`` — the server computes it; no bytes are read), and
 registers them as ``epic:/EVGEN/...`` datasets at RSE ``EIC-XRD`` under the
 ``eicprod`` account: one dataset per directory holding files, one replica
-per file with its PFN on the door, files attached to their dataset. The
-registration contract is the production team's reference
+per file with its PFN on the door, files attached to their dataset, and one
+rule with no expiry holding the dataset at EIC-XRD (without a rule nothing
+in Rucio protects the disk copy; the tape copy has its own rule, from a
+subscription). The registration contract is the production team's reference
 (eic/simulation_campaign_hepmc3 PR #100: ``scripts/calculate_checksum_xrd.sh``
 and ``scripts/register_from_checksum_listing.py``). Re-running is safe:
-existing datasets, replicas, and attachments are kept and counted.
+existing datasets, replicas, attachments and rules are kept and counted, and
+a dataset registered before the rule was made here gets it.
 
 Credential: tokens from the PanDA server (swf_epicprod.jlab_auth): a storage
 token scoped to the directory being registered for the door, and a rucio
@@ -308,6 +311,34 @@ def count_events(datasets, scope, write=True):
     return result
 
 
+def protect(client, ds_name):
+    """Hold a registered dataset at the RSE with a rule that never expires;
+    returns (rule id, state, whether it was made now).
+
+    The files are already there, so the rule moves nothing. It must not
+    expire: when a file's last rule goes, Rucio may delete the copy. A rule
+    already there is kept if it has no expiry; one that expires is an error,
+    since Rucio refuses a second rule beside it."""
+    from rucio.common.exception import DuplicateRule, RucioException
+    did = {'scope': RUCIO_SCOPE, 'name': ds_name}
+    try:
+        made = True
+        try:
+            rule_id, = client.add_replication_rule(
+                [did], copies=1, rse_expression=RUCIO_RSE, grouping='DATASET',
+                lifetime=None, comment='EVGEN input, kept on disk')
+        except DuplicateRule:
+            made = False
+            lasting = [r['id'] for r in client.list_did_rules(RUCIO_SCOPE, ds_name)
+                       if r['rse_expression'] == RUCIO_RSE and r['expires_at'] is None]
+            if not lasting:
+                raise DoerError(EXIT_RUCIO, f'{ds_name}: its rule at {RUCIO_RSE} expires')
+            rule_id = lasting[0]
+        return rule_id, client.get_replication_rule(rule_id)['state'], made
+    except RucioException as e:
+        raise DoerError(EXIT_RUCIO, f'rule at {RUCIO_RSE} for {ds_name}: {e}')
+
+
 def register(datasets):
     from rucio.common.exception import (DataIdentifierAlreadyExists,
                                         DuplicateContent, FileAlreadyExists,
@@ -373,10 +404,13 @@ def register(datasets):
             raise DoerError(EXIT_VERIFY, f'{len(missing)} of {len(entries)} files not '
                             f'in {rec["did"]} after registration, e.g. {missing[0]}')
         rec['rucio_files'] = len(in_rucio)
+        rec['rule'], rec['rule_state'], rec['rule_new'] = protect(client, ds_name)
         _log(f'  {rec["did"]}: {rec["files"]} files, {rec["bytes"]} bytes, '
              f'{"created" if rec["created"] else "existed"}, '
              f'{rec["replicas_new"]} new replicas, {rec["attached_new"]} newly attached, '
-             f'{rec["rucio_files"]} files in Rucio')
+             f'{rec["rucio_files"]} files in Rucio, '
+             f'{"new" if rec["rule_new"] else "existing"} rule {rec["rule"]} '
+             f'at {RUCIO_RSE} {rec["rule_state"]}')
         result.append(rec)
     return result
 
