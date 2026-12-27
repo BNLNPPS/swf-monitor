@@ -50,6 +50,9 @@ HOST = socket.gethostname().split('.')[0]
 LOG_DIR = '/var/log/harvester'
 HARVESTER_CFG = '/opt/harvester/etc/panda/panda_harvester.cfg'
 QUEUE_CONFIG = '/opt/harvester/etc/panda/panda_queueconfig.json'
+# A second Harvester instance on this host: a queue that is offline in the
+# main instance and online here is read from here.
+SECOND_QUEUE_CONFIG = '/var/data/atlpan/harvester-v2/venv/etc/panda/panda_queueconfig.json'
 # Worker states the harvester leaves; every other state is a live worker.
 TERMINAL = ('finished', 'failed', 'cancelled', 'missed')
 # Condor logs read per run (the workers that did not finish, newest first),
@@ -406,7 +409,17 @@ def queue_status():
     except (OSError, ValueError) as exc:
         return {'error': 'cannot read {}: {}'.format(QUEUE_CONFIG, exc)}
     blocks = {q: b for q, b in config.items() if isinstance(b, dict)}
-    return {'status': {q: b.get('queueStatus') for q, b in blocks.items()},
+    result = {}
+    if os.path.exists(SECOND_QUEUE_CONFIG):
+        try:
+            with open(SECOND_QUEUE_CONFIG) as handle:
+                second = json.load(handle)
+            blocks.update({q: b for q, b in second.items()
+                           if isinstance(b, dict) and b.get('queueStatus') == 'online'
+                           and (blocks.get(q) or {}).get('queueStatus') == 'offline'})
+        except (OSError, ValueError) as exc:
+            result['second_error'] = 'cannot read {}: {}'.format(SECOND_QUEUE_CONFIG, exc)
+    return {**result, 'status': {q: b.get('queueStatus') for q, b in blocks.items()},
             'pilot_dispatch': {q: pilot_dispatch((b.get('submitter') or {}).get('templateFile'))
                                for q, b in blocks.items()}}
 
@@ -865,7 +878,7 @@ def compute_elements(kept):
 def collect(state):
     """The record this run delivers; ``state`` is advanced in place."""
     started = time.time()
-    record = {'host': HOST, 'collected_at': now_iso(), 'reporter_version': '1.9',
+    record = {'host': HOST, 'collected_at': now_iso(), 'reporter_version': '1.10',
               'health': disk_health()}
     positions = state.setdefault('positions', {})
     last_run = state.get('last_run_at')
