@@ -439,6 +439,20 @@ def queue_supply(request):
 @api_view(['GET'])
 @authentication_classes(_AUTH)
 @permission_classes([AllowAny])
+def pilot_supply(request):
+    """GET /api/panda/pilot-supply/ — for each queue whose host reports the
+    waiting pilots that can start, how many there are, how many are due, and
+    since when they are short (docs/COMP_SNAPSHOT.md, Health)."""
+    from monitor_app.pilot_supply import startable_supply
+    result = startable_supply()
+    if 'error' in result:
+        return Response(result, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response(result)
+
+
+@api_view(['GET'])
+@authentication_classes(_AUTH)
+@permission_classes([AllowAny])
 def activity(request):
     """GET /api/panda/activity/ — aggregate counts by task and job status.
 

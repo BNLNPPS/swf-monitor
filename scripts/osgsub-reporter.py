@@ -246,26 +246,33 @@ def _analysis(job_id):
 
 
 def idle_analysis(state_dir):
-    """Per OSG queue with at least IDLE_ANALYZE_MIN idle pilots: the idle
-    count, the oldest idle pilot's age, and condor's match analysis of
-    that pilot. Each run's result is also appended to a seven-day log in
+    """Per OSG queue with idle pilots: the idle count and those of them that
+    can start (``startable``: never started, since the submit description
+    lets a pilot start once, and cleared to start by the image allocator
+    where the pilot carries its ``EpicprodImageReady``), the oldest idle
+    pilot's age and, from IDLE_ANALYZE_MIN idle pilots, condor's match
+    analysis of that pilot. Each run's result is also appended to a seven-day log in
     the state directory, since the schedd keeps about an hour and a half
     of history and a stall outlasts it (BNL_OSG_EPIC_PROD_1, 10/6 22:00 to
     10/7 03:00 UTC, unexplained once the history had rotated)."""
     out, err = run(['condor_q', '-all', '-constraint', 'JobStatus == 1',
-                    '-af', 'ClusterId', 'ProcId', 'QDate', 'Args'])
+                    '-af', 'ClusterId', 'ProcId', 'QDate', 'NumJobStarts',
+                    'EpicprodImageReady', 'Args'])
     if err:
         return {'error': 'condor_q unavailable: {}'.format(err)}
     queues = {}
     for line in (out or '').splitlines():
-        parts = line.split(None, 3)
-        if len(parts) < 4:
+        parts = line.split(None, 5)
+        if len(parts) < 6:
             continue
-        m = QUEUE_ARG_RE.search(parts[3])
+        m = QUEUE_ARG_RE.search(parts[5])
         if not m:
             continue
-        q = queues.setdefault(m.group(1), {'idle': 0, 'oldest_qdate': None})
+        q = queues.setdefault(m.group(1), {'idle': 0, 'startable': 0,
+                                           'oldest_qdate': None})
         q['idle'] += 1
+        if parts[3] == '0' and parts[4].lower() != 'false':
+            q['startable'] += 1
         try:
             qdate = int(parts[2])
         except ValueError:
@@ -276,7 +283,7 @@ def idle_analysis(state_dir):
     now = time.time()
     result = {}
     for name, q in sorted(queues.items()):
-        entry = {'idle': q['idle']}
+        entry = {'idle': q['idle'], 'startable': q['startable']}
         if q['oldest_qdate'] is not None:
             entry['oldest_idle_minutes'] = int((now - q['oldest_qdate']) / 60)
         if q['idle'] >= IDLE_ANALYZE_MIN and q.get('job'):
@@ -311,6 +318,38 @@ def _append_analysis(state_dir, line):
     except OSError as exc:
         print('could not write the match analysis log: {}'.format(exc),
               file=sys.stderr)
+
+
+STARTABLE_KEEP_S = 3600
+
+
+def startable_recent(state_dir, queues):
+    """Per queue, the last hour's readings of its startable pilots, oldest
+    first, as ``[time, count]``, from the match analysis log. A run that
+    read the schedd and found no idle pilot of the queue counts 0; a run
+    that could not read it left no line, so the newest reading's time says
+    how old the count is."""
+    cutoff = datetime.utcfromtimestamp(time.time() - STARTABLE_KEEP_S).strftime(
+        '%Y-%m-%dT%H:%M:%SZ')
+    result = {name: [] for name in queues}
+    try:
+        with open(os.path.join(state_dir, ANALYSIS_LOG)) as handle:
+            for raw in handle:
+                try:
+                    line = json.loads(raw)
+                except ValueError:
+                    continue
+                if line.get('at', '') < cutoff:
+                    continue
+                for name in result:
+                    found = (line.get('queues') or {}).get(name)
+                    if found is None:
+                        result[name].append([line['at'], 0])
+                    elif 'startable' in found:
+                        result[name].append([line['at'], found['startable']])
+    except OSError as exc:
+        return {'error': 'cannot read the match analysis log: {}'.format(exc)}
+    return result
 
 
 NEGOTIATOR_TIMEOUT_S = 30
@@ -455,7 +494,7 @@ def health():
 def collect(with_pool=True, state_dir=DEFAULT_STATE):
     """The record this run delivers."""
     record = {'host': HOST, 'collected_at': now_iso(),
-              'reporter_version': '1.2'}
+              'reporter_version': '1.3'}
     started = time.time()
     record['submit_descriptions'] = submit_descriptions()
     record['queues'] = queue_map()
@@ -480,6 +519,8 @@ def collect(with_pool=True, state_dir=DEFAULT_STATE):
                               prod.get('excluded_site_nodes') or [])
         record['schedd'] = schedd()
         record['idle_analysis'] = idle_analysis(state_dir)
+        record['startable_recent'] = startable_recent(
+            state_dir, [q for q in record['queues'] if q != 'error'])
         record['negotiators'] = negotiators()
     record['collect_seconds'] = round(time.time() - started, 2)
     return record

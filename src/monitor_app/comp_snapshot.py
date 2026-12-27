@@ -19,7 +19,7 @@ from django.db import connections
 from django.utils import timezone
 
 from monitor_app.short_names import short_name, short_text
-from monitor_app import error_corrections
+from monitor_app import error_corrections, pilot_supply
 from monitor_app.panda.constants import ERROR_COMPONENTS
 from monitor_app.panda.queries import INCOMPLETE_REGISTRATION_OUTCOMES
 from monitor_app.panda.error_labels import category_label
@@ -214,11 +214,31 @@ def _worker_limit(cfg, queue):
     return None
 
 
-def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operator_limit=None):
+def _clock(iso):
+    """A recorded time as a line states it, ``14:05 ET``."""
+    return datetime.fromisoformat(iso).astimezone(ZoneInfo('America/New_York')).strftime('%H:%M ET')
+
+
+def _startable_part(verdict, queued):
+    """The part of a queue whose host reports the pilots that can start
+    (pilot_supply.judge): red while they are short, amber when the count is
+    not known and jobs wait."""
+    if verdict['unknown']:
+        last = f", last at {_clock(verdict['read_at'])}" if verdict['read_at'] else ''
+        return _part('amber' if queued else 'grey', None, f"{verdict['unknown']}{last}")
+    startable = verdict['startable']
+    if verdict['short']:
+        return _part('red', startable, f"{startable} waiting pilots can start, {verdict['due']} due; "
+                                       f"short since {_clock(verdict['since'])}")
+    return _part('green', startable, f'{startable} waiting pilots can start')
+
+
+def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operator_limit=None,
+                       startable=None):
     """Whether pilots keep reaching the queue (docs/COMP_SNAPSHOT.md, Pilot
-    supply). Harvester holds new pilots back against its own count of
-    those waiting, so a count the schedd no longer bears out stops supply
-    while the queue reads full. ``workers`` (running, submitted) is PanDA's
+    supply). ``startable`` is pilot_supply's judgment of the waiting pilots
+    that can start, for a queue whose host reports them; another queue is
+    read from harvester's own count. ``workers`` (running, submitted) is PanDA's
     own worker table, read for a queue no harvester report names. A queue
     whose running slots fill the operator's worker limit is due no pilot:
     the limit is its own line (Torre Wenaus, 2026-10-28, GREX full at its
@@ -253,6 +273,8 @@ def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operat
         # ceiling, NERSC_PERLMUTTER.md), so a full queue is due no pilot
         return _part('green', p['running'], f"{p['running']} of harvester's {ceiling} workers "
                                            f"running: full, no pilot due")
+    if startable is not None:
+        return _startable_part(startable, queued)
     if queued and not waiting and not started_1h and not submitted_1h:
         return _part('red', 0, f"{queued} jobs queued, no pilot waiting, submitted "
                                f"or started in the last hour")
@@ -260,23 +282,7 @@ def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operat
         return _part('amber' if queued else 'grey', waiting, f"harvester counts {waiting} waiting; the limit "
                                       f"it applies is not reported")
     label = 'last applied limit' if p.get('limit_source') == 'adjuster' else 'limit'
-    seen = f"harvester counts {waiting} waiting (its {label} {limit})"
-    idle = p.get('waiting_schedd')
-    if idle is not None and (p.get('schedd_age_seconds') or 0) <= stale_seconds:
-        seen += f", the schedd holds {idle}"
-        if waiting >= 2 * limit and idle < limit:
-            return _part('red' if queued else 'amber', waiting - idle,
-                         f"{seen}: harvester counts pilots the schedd no longer has "
-                         f"and submits none")
-        # what the pool can start: the pilots the schedd holds idle and
-        # those harvester will still submit before its count reaches its limit
-        startable = idle + max(limit - waiting, 0)
-        if startable < limit / 2:
-            return _part('red' if queued else 'amber', startable,
-                         f"{seen}: harvester will add {max(limit - waiting, 0)}, so the "
-                         f"pool can start {startable}, under half the limit; harvester "
-                         f"has not yet seen its waiting pilots start")
-    return _part('green', waiting, seen)
+    return _part('green', waiting, f"harvester counts {waiting} waiting (its {label} {limit})")
 
 
 def _aware(t):
@@ -937,8 +943,9 @@ class _Build:
     def pilots(self):
         """Per queue, the pilot slots waiting at the site and running by
         harvester's own count, its waiting limit, and for the OSG queues
-        the idle pilots the submit schedd holds, from the host reporters'
-        records (no remote call)."""
+        the idle pilots the submit schedd holds and the last hour's counts
+        of those that can start, from the host reporters' records (no
+        remote call)."""
         from monitor_app.host_reports import latest
         out = {}
         for key in HARVESTER_REPORTS:
@@ -973,6 +980,7 @@ class _Build:
                     # harvester's idle is a pilot evicted back to waiting
                     'waiting': int(w.get('submitted') or 0) + int(w.get('idle') or 0),
                     'waiting_schedd': None,
+                    'startable_recent': None,
                     'limit': limit,
                     'limit_source': 'database' if fixed else 'adjuster',
                     'limit_at': a.get('at'),
@@ -983,7 +991,12 @@ class _Build:
                     'report_age_seconds': found.get('age_seconds'),
                 }
         found = latest(OSG_SUBMIT_HOST)
-        idle = ((found or {}).get('record') or {}).get('idle_analysis')
+        record = (found or {}).get('record') or {}
+        recent = record.get('startable_recent')
+        if isinstance(recent, dict) and 'error' not in recent:
+            for q in set(recent) & set(out):
+                out[q]['startable_recent'] = recent[q]
+        idle = record.get('idle_analysis')
         if isinstance(idle, dict) and 'error' not in idle:
             # the reporter lists every queue that has an idle pilot
             for q, p in out.items():
@@ -1402,6 +1415,7 @@ def build():
     decisions = b.part('front', lambda: b.front_decisions(names), {})
     pool = b.part('osg_pool', b.osg_pool, None)
     pilots = b.part('pilots', b.pilots, {})
+    activated = b.part('activated', pilot_supply.activated_jobs, None)
     drift = b.part('queue_drift', _queue_drift, [])
     jlab_workers = (b.part('jlab_workers', b.jlab_worker_outcomes, None)
                     if 'JLAB_PanDA_1' in names else None)
@@ -1460,7 +1474,9 @@ def build():
                 else:
                     supply = _pilot_supply_part(pilots.get(q), int(c.get('not_started') or 0),
                                                 *opened.get(q, (0, 0)), workers=workers.get(q),
-                                                operator_limit=(_worker_limit(cfg, q) or {}).get('limit'))
+                                                operator_limit=(_worker_limit(cfg, q) or {}).get('limit'),
+                                                startable=(pilot_supply.judge(pilots.get(q), activated.get(q, 0), b.now)
+                                                           if activated is not None else None))
                 health = _health({'prod_activity': activity, 'canary': canary_part,
                                   'snapper_errors': snap, 'pilot_supply': supply})
             else:
@@ -1482,7 +1498,9 @@ def build():
                 'ungenerated': int(c.get('ungenerated') or 0),
                 'harvester_slots_opened_1h': opened.get(q, (0, 0))[0],
                 'harvester_pilots_submitted_1h': opened.get(q, (0, 0))[1],
-                'pilots': pilots.get(q),
+                # the hour of counts behind the judgment stays out of the record
+                'pilots': ({k: v for k, v in pilots[q].items() if k != 'startable_recent'}
+                           if pilots.get(q) else None),
                 'finished_1h': e['finished'], 'failed_1h': e['failed'],
                 'capacity': capacity, 'capacity_source': source,
                 'in_use': running_cores,
@@ -2602,6 +2620,10 @@ def _report_items(front, sites, storage, alarms, assessment):
     # A queue that takes no work is one line, its cause: the canary failing,
     # the front holding and the certificate alarm are the same fact.
     down, folded = _down_queues(alarms), set()
+    # The pilot_supply alarm and the queue's pilot supply part are one
+    # judgment (pilot_supply.py): one line, linked to the alarm.
+    short = {a['queue']: a for a in alarms or []
+             if a.get('queue') and str(a.get('dedupe_key')).startswith('pilot_supply:')}
     for s in sites:
         live = [q for q in s['queues'] if q['status'] == 'live']
         if not live:
@@ -2611,6 +2633,8 @@ def _report_items(front, sites, storage, alarms, assessment):
             if q['id'] in down:
                 stall, certificate = down[q['id']]
                 folded.add(stall['id'])
+                if q['id'] in short:
+                    folded.add(short[q['id']]['id'])
                 cause = stall['title'].split(' stalled: ', 1)[-1]
                 if certificate:
                     folded.add(certificate['id'])
@@ -2639,6 +2663,9 @@ def _report_items(front, sites, storage, alarms, assessment):
                 link = (q['links'].get('slots') if name == 'pilot_supply' else
                         q['links'].get('canary') if name == 'canary' else
                         q['links'].get('snapper'))
+                if name == 'pilot_supply' and q['id'] in short:
+                    folded.add(short[q['id']]['id'])
+                    link = f"{PUBLIC}/alarms/events/{short[q['id']]['id']}/"
                 items.append({'level': p['level'], 'site': s['id'], 'key': f"health:{q['id']}:{name}",
                               'text': f"{subject} {PART_NAMES.get(name, name)}: {p['note']}",
                               'link': link})

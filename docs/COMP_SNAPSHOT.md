@@ -263,31 +263,34 @@ A queue's parts:
   ended jobs, the signature of an outage, and `amber` when the failures
   are more than a quarter of them.
 - `pilot_supply`, whether pilots keep reaching the queue, from the
-  queue's `pilots` reading. Harvester submits only while its own count
-  of waiting pilots is below its limit, and that count changes only
-  when its monitor rechecks a pilot, so a count the schedd no longer
-  bears out stops supply while the queue reads full. With jobs queued
-  the part is `red` (`amber` with none queued) when:
-  - harvester counts at least twice its limit while the schedd holds
-    fewer than the limit: pilots left the schedd without harvester's
-    knowledge (2026-10-21, 4,311 counted against 131 held);
-  - the pilots the pool can start, those the schedd holds idle plus
-    those harvester will still submit before its count reaches its
-    limit, are fewer than half the limit: harvester has not yet seen
-    its waiting pilots start. On 2026-10-21, with harvester's recheck at
-    30 minutes, it counted 196 against a limit of 200 while the schedd
-    held 39, so the pool could start 43, and OSG's running fell from
-    1,137 to 433 in five hours; four minutes after the recheck went to
-    five minutes the schedd held 163 of 200.
+  queue's `pilots` reading. For the OSG queues the submit host reports
+  the waiting pilots that can start (OSG_SUBMIT_REPORTER.md, Idle
+  pilots), and `monitor_app/pilot_supply.py` judges them against those
+  due: Harvester's waiting limit (600), or the jobs activated for 15
+  minutes or longer when those are fewer, within `maxWorkers`. The part
+  is `red` when every count of the last ten minutes is under half of
+  those due, and its note gives the count, the number due and the time
+  the shortage began. With fewer than 100 due it is not judged. It is
+  `amber` with jobs queued when the count is more than 15 minutes old.
+  The `pilot_supply` alarm raises on the same judgment ([alarms.md](alarms.md)),
+  and the two make one Report line. The judgment is served at
+  `/api/panda/pilot-supply/`.
 
-  It is `red` also when jobs are queued and in the last hour no pilot
-  waited, was submitted or started, unless the queue's running slots fill
-  the operator's worker limit (`pilot.queue.<queue>.worker_limit`) or
-  harvester's own `maxWorkers` (Perlmutter's node ceiling): a full queue
-  is due no pilot, so the part is `green` and an operator's limit is its
-  own Report line (Torre Wenaus, 2026-10-28, when GREX, full at its
-  300-core limit, read red here). The two schedd rules need the OSG
-  submit reporter's count and apply to the OSG queues only. `grey` when
+  Harvester's own count is not used for these queues. It can hold pilots
+  that have ended: on 2026-12-26, after the submit host had been paused
+  for nine hours, it counted 1,043 waiting while HTCondor held 78, and
+  submitted one pilot in almost two hours. Since that day Harvester
+  counts its waiting pilots in HTCondor at each submission
+  (distcomp-services osg-harvester/CHANGES.md).
+
+  For any other queue the part is `red` when jobs are queued and in the
+  last hour no pilot waited, was submitted or started, unless the queue's
+  running slots fill the operator's worker limit
+  (`pilot.queue.<queue>.worker_limit`) or harvester's own `maxWorkers`
+  (Perlmutter's node ceiling): a full queue is due no pilot, so the part
+  is `green` and an operator's limit is its own Report line (Torre
+  Wenaus, 2026-10-28, when GREX, full at its 300-core limit, read red
+  here). `grey` when
   the report is more than fifteen minutes old or the limit harvester
   applies is not yet reported; otherwise `green`, with the counts in the
   note. A limit is fixed when the queue sets no ratio or a ratio of zero:

@@ -28,6 +28,7 @@ from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from ..common import Detection
+from ..common.downtime import in_downtime
 
 PARAMS = {
     # PanDA queues, comma separated: the queues ePIC production runs on.
@@ -55,21 +56,6 @@ def _et(at):
     return at.astimezone(ET).strftime("%m/%d %H:%M ET")
 
 
-def _in_downtime(conn, queue):
-    """Whether the front's last decision on the queue read a declared
-    downtime in force."""
-    with conn.cursor() as cur:
-        cur.execute(
-            "SELECT extra_data->>'declared' AS declared FROM swf_applog "
-            "WHERE app_name = 'epicprod' AND instance_name = 'front' "
-            "AND extra_data->>'action' = 'front_decision' "
-            "AND extra_data->>'subject_key' = %s "
-            "AND timestamp > now() - interval '6 hours' "
-            "ORDER BY timestamp DESC LIMIT 1", [queue])
-        row = cur.fetchone()
-    return bool(row) and row["declared"] == "in_force"
-
-
 def detect(client, params):
     p = {**PARAMS, **(params or {})}
     watched = [q.strip() for q in str(p["queues"]).split(",") if q.strip()]
@@ -89,7 +75,7 @@ def detect(client, params):
         failing = (not pilots.get("running") and failed >= int(p["min_failed_pilots"])
                    and first is not None and now - first >= failing_for)
         waited = q["waiting_long"] >= int(p["min_waiting_jobs"])
-        if not (failing or waited) or _in_downtime(client.db_conn, queue):
+        if not (failing or waited) or in_downtime(client.db_conn, queue):
             continue
         jobs = f"{q['waiting']:,} job{'' if q['waiting'] == 1 else 's'} waiting, none running"
         if failing:

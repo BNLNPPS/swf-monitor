@@ -138,6 +138,29 @@ its waiting and running jobs, and its pilots (Harvester workers of the last
 2026-12-18, the failing-pilots rule raises four times, each a queue that
 took no pilots.
 
+## Pilots that can start
+
+The `pilot_supply` detector raises one event for a queue that is short of
+pilots that can start while jobs wait for them. Harvester keeps 600 pilots
+waiting at the OSG pool, or as many as there are activated jobs when those
+are fewer. The event is raised when, for ten minutes or longer, fewer than
+half of that number can start, so at fewer than 300 when work is plentiful.
+A waiting pilot can start when it has never started and the image allocator
+has cleared it. The event clears when half of those due can start again.
+
+The judgment is the monitor's (`monitor_app/pilot_supply.py`), read from
+`/api/panda/pilot-supply/`, and is the one the computing-centre room's pilot
+supply line shows ([COMP_SNAPSHOT.md](COMP_SNAPSHOT.md), Health). The event is
+raised, or stays, also when the submit host has reported no count for 15
+minutes while at least `min_waiting_jobs` (100) jobs wait. A queue in a
+declared downtime is left out. The watched queue is the `queues` parameter of
+the alarm entry, `alarm_pilot_supply`: BNL_OSG_PanDA_1, whose submit host
+reports the count ([OSG_SUBMIT_REPORTER.md](OSG_SUBMIT_REPORTER.md)).
+
+Replayed over the submit host's counts of waiting pilots from 2026-12-20 to
+2026-12-27, the rule raises once, on 2026-12-26 from 13:20 to 14:24 ET, when Harvester had stopped
+submitting.
+
 ## Output datasets of ended tasks
 
 The `dataset_content` detector raises one event per ended production task whose

@@ -32,7 +32,7 @@ Each run posts one record; the account's cron runs it every two minutes.
 | Pool admission | `condor_status` against the pool collectors | total slots; slots the queue's requirements admit; slots the exclusions remove, by site and node |
 | Pool composition | the same | slots per site, operating system, user-namespace and CVMFS availability |
 | Submission health | `condor_q` on the local schedd | workers idle, running and held per queue, with held reasons |
-| Idle pilots | `condor_q` and `condor_q -better-analyze` | per queue: idle pilots and the oldest one's age; for a queue with at least 100 idle, condor's match analysis of its oldest idle pilot (the pool's slots, those the pilot's requirements reject, those whose own requirements reject it, those willing, those that would match if drained, the last successful and failed match and the failure reason) |
+| Idle pilots | `condor_q` and `condor_q -better-analyze` | per queue: idle pilots, those of them that can start (`startable`: never started, and cleared by the image allocator where the pilot carries `EpicprodImageReady`), and the oldest one's age; `startable_recent`, the last hour's `startable` counts with their times; for a queue with at least 100 idle, condor's match analysis of its oldest idle pilot (the pool's slots, those the pilot's requirements reject, those whose own requirements reject it, those willing, those that would match if drained, the last successful and failed match and the failure reason) |
 | Fair-share limit | `condor_status -pool <pool> -negotiator` for the schedd's collector and each pool it flocks to | per negotiator: the time of its last cycle and this schedd's submitters it held at their fair-share limit in that cycle; one small ad per negotiator |
 
 A submitter held at its fair-share limit gets no new slots in that pool
@@ -59,7 +59,11 @@ The schedd keeps about an hour and a half of job history and half an
 hour of its log, so a stall in pilot starts outlasts condor's own
 record of it. The reporter therefore also appends each run's idle
 analysis to `match-analysis.jsonl` in its state directory and keeps
-seven days of it on the host.
+seven days of it on the host. `startable_recent` is read from that log.
+A run that cannot read the schedd adds no count, so the newest count's
+time shows when counting stopped. The room's pilot supply line and the
+`pilot_supply` alarm are judged from these counts
+([COMP_SNAPSHOT.md](COMP_SNAPSHOT.md), Health).
 
 Every failure to read a source is delivered as a field, never dropped;
 an unreachable swf-monitor buffers records locally and posts the

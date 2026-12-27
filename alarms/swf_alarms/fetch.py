@@ -67,3 +67,6 @@ class Client:
 
     def queue_supply(self, *, waiting_hours: int = 24) -> dict:
         return self._get("/api/panda/queue-supply/", {"waiting_hours": waiting_hours})
+
+    def pilot_supply(self) -> dict:
+        return self._get("/api/panda/pilot-supply/")
