@@ -213,5 +213,12 @@ total and unprivileged available bytes, percent used, and filesystem device
 identity. The `host_disk_space` alarm reads these reports alongside the OSG
 submit and PanDA server reporters. It warns at 90% used, naming the host,
 filesystem and remaining space, before scheduler or log writes fail.
+
+Version 1.10 reads a second Harvester instance on the same host
+(`SECOND_QUEUE_CONFIG`). A queue that is offline in the main instance and
+online in the second has its status and its pilot capability read from the
+second instance's queue configuration. On osgsub01 this is the test queue
+`BNL_OSG_PanDA_pilotest`, served by the Harvester version 2 trial
+(distcomp-services osg-harvester/V2_TRIAL.md).
 Aliases of the same filesystem are counted once. Missing or stale disk
 readings raise a monitoring incident instead of implying recovery.
