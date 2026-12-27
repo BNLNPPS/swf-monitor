@@ -1803,15 +1803,27 @@ def _assessment_freshness():
 
 
 def _latest_daily_assessment():
-    """The newest daily campaign assessment (swf-epicprod
+    """The current campaign's newest daily assessment (swf-epicprod
     EPICPROD_ASSESSMENTS.md), from its ``assessment_register`` record: the
-    verdict, the verdict as a health level, and the assessment's page."""
+    verdict, the verdict as a health level, and the assessment's page. The
+    dailies of the current and the earlier campaign register seconds apart,
+    so the newest of any campaign is the earlier one's as often as not
+    (Torre Wenaus, 2026-12-27: the dashboard read attention from campaign
+    26.07 while 26.12 read ok). The newest of any campaign stands in only
+    when the current campaign has none."""
     from monitor_app.models import AppLog
+    from pcs.models import Campaign
     from swf_epicprod.assessment.freshness import DAILY_KINDS
-    rec = (AppLog.objects.filter(app_name='epicprod', extra_data__action='assessment_register',
-                                 extra_data__subject_type='campaign',
-                                 extra_data__assessment_kind__in=DAILY_KINDS)
-           .order_by('-timestamp').values('timestamp', 'extra_data').first())
+    dailies = AppLog.objects.filter(app_name='epicprod', extra_data__action='assessment_register',
+                                    extra_data__subject_type='campaign',
+                                    extra_data__assessment_kind__in=DAILY_KINDS)
+    rec = None
+    current = Campaign.objects.filter(lifecycle='current').values_list('name', flat=True).first()
+    if current:
+        rec = (dailies.filter(extra_data__subject_key=current)
+               .order_by('-timestamp').values('timestamp', 'extra_data').first())
+    if not rec:
+        rec = dailies.order_by('-timestamp').values('timestamp', 'extra_data').first()
     if not rec:
         return None
     x = rec['extra_data'] or {}

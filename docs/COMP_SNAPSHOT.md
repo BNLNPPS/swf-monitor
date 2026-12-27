@@ -521,8 +521,9 @@ OSG. Queue identifiers and links retain their canonical names.
   The alarm engine selects approaching pings using each ping's configured
   lead time. Their report text shows the due date without the recorded
   title's stale countdown. Overdue pings escalate to red alarm severity.
-- `report.assessment`: the newest daily campaign assessment, from its
-  `assessment_register` action record (swf-epicprod
+- `report.assessment`: the current campaign's newest daily assessment
+  (the newest of any campaign only when the current campaign has none),
+  from its `assessment_register` action record (swf-epicprod
   EPICPROD_ASSESSMENTS.md): the verdict, the verdict as a health level
   (`ok` green, `attention` amber, `alarm` red, anything else grey), the
   registration time, the assessment's page, the campaign, the report
