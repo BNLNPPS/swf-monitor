@@ -38,6 +38,15 @@ class RegulationTests(SimpleTestCase):
         self.assertEqual(_pilot_supply_part(None, 1, 0, 0, workers=(0, 0))['level'], 'amber')
         self.assertEqual(_pilot_supply_part(None, 0, 0, 0)['level'], 'grey')
 
+    def test_node_ceiling_stands_in_for_an_unread_worker_limit(self):
+        # NERSC's queue configuration not read: a full queue is due no pilot.
+        p = {'report_age_seconds': 10, 'waiting': 0, 'limit': None,
+             'max_workers': None, 'running': 5}
+        self.assertEqual(_pilot_supply_part(p, 5, 0, 0)['level'], 'red')
+        self.assertEqual(_pilot_supply_part(p, 5, 0, 0, node_ceiling=5)['level'], 'green')
+        p['running'] = 4
+        self.assertEqual(_pilot_supply_part(p, 5, 0, 0, node_ceiling=5)['level'], 'red')
+
     def test_failed_count_or_stale_demand_cannot_be_green(self):
         p = {'report_age_seconds': 1, 'waiting': 600, 'limit': 600,
              'error': 'worker count query failed'}

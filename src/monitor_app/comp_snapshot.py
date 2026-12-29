@@ -234,7 +234,7 @@ def _startable_part(verdict, queued):
 
 
 def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operator_limit=None,
-                       startable=None):
+                       startable=None, node_ceiling=None):
     """Whether pilots keep reaching the queue (docs/COMP_SNAPSHOT.md, Pilot
     supply). ``startable`` is pilot_supply's judgment of the waiting pilots
     that can start, for a queue whose host reports them; another queue is
@@ -242,7 +242,9 @@ def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operat
     own worker table, read for a queue no harvester report names. A queue
     whose running slots fill the operator's worker limit is due no pilot:
     the limit is its own line (Torre Wenaus, 2026-10-28, GREX full at its
-    300-core limit read red here)."""
+    300-core limit read red here). ``node_ceiling`` is the queue's recorded
+    ceiling (_node_ceilings), used when the report carries no maxWorkers:
+    the Perlmutter report reads it from NERSC, and that read can fail."""
     if not p:
         running, submitted = workers or (0, 0)
         if running or submitted:
@@ -273,6 +275,9 @@ def _pilot_supply_part(p, queued, started_1h, submitted_1h, workers=None, operat
         # ceiling, NERSC_PERLMUTTER.md), so a full queue is due no pilot
         return _part('green', p['running'], f"{p['running']} of harvester's {ceiling} workers "
                                            f"running: full, no pilot due")
+    if not ceiling and node_ceiling and (p.get('running') or 0) >= node_ceiling:
+        return _part('green', p['running'], f"{p['running']} of the ceiling of {node_ceiling} nodes "
+                                           f"running: full, no pilot due (harvester's own limit not read)")
     if startable is not None:
         return _startable_part(startable, queued)
     if queued and not waiting and not started_1h and not submitted_1h:
@@ -317,8 +322,9 @@ def _uncut_site(name):
 
 def _task_pcs(tasks):
     """Each PanDA task's physics configuration as PCS records it:
-    ``{jeditaskid: (pc label, one-line physics)}``, the line PCS's summary
-    (process, beams, Q², generator, sample, background, requesters).
+    ``{jeditaskid: (pc label, one-line physics, campaign name)}``, the line
+    PCS's summary (process, beams, Q², generator, sample, background,
+    requesters).
     ``tasks`` is a set of (jeditaskid, taskname); a task PCS links nowhere
     is found by the composed identity its name carries, and one PCS does
     not know is left out. Local reads only."""
@@ -328,27 +334,31 @@ def _task_pcs(tasks):
         from pcs.physics_config import summary
     except ImportError:
         return {}
-    related = ('physics_config__physics_tag', 'physics_config__background_tag')
+    related = ('campaign', 'physics_config__physics_tag', 'physics_config__background_tag')
+
+    def described(ds):
+        return (ds.physics_config.label, summary(ds.physics_config),
+                ds.campaign.name if ds.campaign_id else '')
     out = {}
     for link in (PandaTasks.objects.filter(jedi_task_id__in={t for t, _ in tasks})
                  .select_related(*(f'prod_task__dataset__{r}' for r in related))):
         ds = link.prod_task.dataset if link.prod_task.dataset_id else None
         if ds is not None and ds.physics_config_id:
-            out[link.jedi_task_id] = (ds.physics_config.label, summary(ds.physics_config))
+            out[link.jedi_task_id] = described(ds)
     for tid, name in tasks:
         if tid in out:
             continue
         ds = (Dataset.objects.filter(composed_name=logical_name_from_physical_name(name or ''))
               .select_related(*related).first())
         if ds is not None and ds.physics_config_id:
-            out[tid] = (ds.physics_config.label, summary(ds.physics_config))
+            out[tid] = described(ds)
     return out
 
 
 def _task_physics(tasks):
     """What each PanDA task simulates, its tags read as physics:
     ``{jeditaskid: one-line physics}`` (_task_pcs)."""
-    return {tid: line for tid, (_pc, line) in _task_pcs(tasks).items()}
+    return {tid: line for tid, (_pc, line, _campaign) in _task_pcs(tasks).items()}
 
 
 def _physics_label(line):
@@ -362,18 +372,24 @@ def _physics_label(line):
 
 
 def _plan_progress():
-    """The campaign plan's delivered and target events per physics
-    configuration, from the stored completion record
-    (``prod_hub_campaign_completion``) as it stands: never built here."""
+    """``(plan, as_of)``: each campaign's delivered and target events per
+    physics configuration, ``{(campaign, pc label): {...}}``, from the stored
+    completion record (``prod_hub_campaign_completion``) as it stands, never
+    built here; and the time of the daily delivery snap its delivered events
+    are read from, None without one. Campaigns share configurations, so the
+    label alone does not name an entry."""
     from monitor_app.models import CachedProduct
+    from snapper_ai.models import SystemSnap
     row = CachedProduct.objects.filter(key='prod_hub_campaign_completion').values('value').first()
     out = {}
     for entry in ((row or {}).get('value') or []):
         for pc in entry.get('pcs') or []:
             if pc.get('pc'):
-                out[pc['pc']] = {'target': pc.get('target'),
-                                 'delivered_events': pc.get('delivered_events')}
-    return out
+                out[(entry.get('campaign'), pc['pc'])] = {
+                    'target': pc.get('target'), 'delivered_events': pc.get('delivered_events')}
+    as_of = (SystemSnap.objects.filter(scope='epicprod', capture_policy='delivery-daily-v1')
+             .order_by('-snap_time').values_list('snap_time', flat=True).first())
+    return out, as_of
 
 
 class _Build:
@@ -688,31 +704,43 @@ class _Build:
         configuration (COMP_SNAPSHOT.md, Arrivals): the RECO files the
         finished production jobs registered and their events, from each
         job's payload report, and the Event Service closes registered
-        (``es_closes``), grouped by task and the task's PC. Newest
-        arrival first. Each PC carries its physics in words and the plan's
-        delivered and target events, read from the stored completion
-        record without building it."""
-        since = (self.now - timedelta(hours=hours)).astimezone(dt_timezone.utc).replace(tzinfo=None)
-        sql = f'''SELECT j.jeditaskid, t.taskname, t.status, j.computingsite, COUNT(*),
-                         SUM(COALESCE((m.metadata::jsonb -> 'payload' -> 'outputs' -> 'reco' ->> 'events')::bigint, 0)),
-                         MIN(j.endtime), MAX(j.endtime)
+        (``es_closes``), grouped by task and the task's PC and campaign.
+        Newest arrival first. Each carries its physics in words, the plan's
+        target, and the events delivered: those of the stored completion
+        record, read without building it, and those registered since the
+        daily snap it rests on."""
+        plan, as_of = _plan_progress()
+        window = self.now - timedelta(hours=hours)
+        as_of = as_of or window
+        since, recorded = (t.astimezone(dt_timezone.utc).replace(tzinfo=None) for t in (window, as_of))
+        # materialized: each job's report is parsed once for both sums
+        sql = f'''WITH done AS MATERIALIZED (
+                    SELECT j.jeditaskid, t.taskname, t.status, j.computingsite, j.endtime,
+                           COALESCE((m.metadata::jsonb -> 'payload' -> 'outputs' -> 'reco' ->> 'events')::bigint, 0) AS events
                   FROM "{self.S}"."jobsarchived4" j
                   JOIN "{self.S}"."jedi_tasks" t ON t.jeditaskid = j.jeditaskid
                   LEFT JOIN "{self.S}"."metatable" m ON m.pandaid = j.pandaid
                   WHERE j.endtime >= %s AND j.processingtype = 'epicproduction'
-                    AND j.jobstatus = 'finished' AND j.jobmetrics ~ %s{self.not_trial('j.jeditaskid')}
-                  GROUP BY 1, 2, 3, 4'''
-        rows = _rows(sql, (since, metric_keys.regex('registration', 'registered')))
+                    AND j.jobstatus = 'finished' AND j.jobmetrics ~ %s{self.not_trial('j.jeditaskid')})
+                  SELECT jeditaskid, taskname, status, computingsite,
+                         COUNT(*) FILTER (WHERE endtime >= %s), SUM(events) FILTER (WHERE endtime >= %s),
+                         MIN(endtime) FILTER (WHERE endtime >= %s), MAX(endtime),
+                         SUM(events) FILTER (WHERE endtime > %s)
+                  FROM done GROUP BY 1, 2, 3, 4'''
+        rows = _rows(sql, (min(since, recorded), metric_keys.regex('registration', 'registered'),
+                           since, since, since, recorded))
         # Event Service closes, each a RECO file registered as it stood.
-        cutoff = self.now - timedelta(hours=hours)
         es = {}
         for ended_at, events, queue, tid in self.es_closes():
-            if tid is None or ended_at < cutoff:
+            if tid is None or ended_at < min(window, as_of):
                 continue
-            e = es.setdefault((tid, queue), [0, 0, ended_at, ended_at])
-            e[0] += 1
-            e[1] += events
-            e[2], e[3] = min(e[2], ended_at), max(e[3], ended_at)
+            e = es.setdefault((tid, queue), [0, 0, None, None, 0])
+            if ended_at > as_of:
+                e[4] += events
+            if ended_at >= window:
+                e[0] += 1
+                e[1] += events
+                e[2], e[3] = min(e[2] or ended_at, ended_at), max(e[3] or ended_at, ended_at)
         if es:
             tids = sorted({tid for tid, _q in es})
             tasks = {int(t): (name, status) for t, name, status in _rows(
@@ -721,12 +749,12 @@ class _Build:
             rows = list(rows) + [(tid, *tasks.get(tid, ('', '')), queue, *e)
                                  for (tid, queue), e in es.items()]
         pcs = _task_pcs({(int(r[0]), r[1]) for r in rows})
-        progress = _plan_progress()
         by_pc = {}
-        for tid, name, status, queue, files, events, first, last in rows:
-            pc, physics = pcs.get(int(tid), (None, ''))
-            key = pc or f'task {int(tid)}'
-            b = by_pc.setdefault(key, {'pc': pc, 'physics': physics, 'files': 0, 'events': 0,
+        for tid, name, status, queue, files, events, first, last, since_record in rows:
+            pc, physics, campaign = pcs.get(int(tid), (None, '', ''))
+            key = (campaign, pc or f'task {int(tid)}')
+            b = by_pc.setdefault(key, {'pc': pc, 'physics': physics, 'campaign': campaign,
+                                       'files': 0, 'events': 0, 'since_record': 0,
                                        'tasks': set(), 'sites': set(), 'first': None, 'last': None,
                                        'running': False})
             # A configuration is finished when every task delivering to it
@@ -735,6 +763,7 @@ class _Build:
             b['running'] = b['running'] or status not in TASK_ENDED
             b['files'] += int(files or 0)
             b['events'] += int(events or 0)
+            b['since_record'] += int(since_record or 0)
             b['tasks'].add(int(tid))
             b['sites'].add(site_name.get(queue, queue) or queue or '')
             first, last = _aware(first), _aware(last)
@@ -743,8 +772,12 @@ class _Build:
         et = ZoneInfo('America/New_York')
         items = []
         for key, b in by_pc.items():
-            plan = progress.get(b['pc']) or {}
-            delivered, target = plan.get('delivered_events'), plan.get('target')
+            if not b['files']:
+                continue        # registered after the record but before the window
+            planned = plan.get((b['campaign'], b['pc'])) or {}
+            delivered, target = planned.get('delivered_events'), planned.get('target')
+            if delivered is not None:
+                delivered += b['since_record']
             # Finished for this view (Torre Wenaus, 2026-10-24): every task
             # delivering in the window has ended, or the target is met; past
             # the target is met, not a fault, and the detail says by how much.
@@ -752,8 +785,8 @@ class _Build:
             finished = met or not b['running']
             sites = ', '.join(sorted(s for s in b['sites'] if s))
             items.append({
-                'pc': b['pc'] or '', 'physics': b['physics'], 'label': _physics_label(b['physics']),
-                'state': 'finished' if finished else 'running',
+                'pc': b['pc'] or '', 'campaign': b['campaign'], 'physics': b['physics'],
+                'label': _physics_label(b['physics']), 'state': 'finished' if finished else 'running',
                 'files': b['files'],
                 'events': b['events'], 'tasks': sorted(b['tasks']), 'sites': sorted(s for s in b['sites'] if s),
                 'first_at': b['first'].isoformat() if b['first'] else None,
@@ -761,7 +794,7 @@ class _Build:
                 'delivered_events': delivered, 'target_events': target,
                 'link': (f"{PUBLIC}/pcs/config/{b['pc']}/" if b['pc']
                          else f"{PUBLIC}/panda/tasks/{min(b['tasks'])}/"),
-                'detail': (f"{b['pc'] or key}: {b['physics'] or 'physics not recorded in PCS'}. "
+                'detail': (f"{b['pc'] or key[1]}: {b['physics'] or 'physics not recorded in PCS'}. "
                            f"{b['files']:,} RECO file{'s' if b['files'] != 1 else ''}, "
                            f"{b['events']:,} events in {hours} h"
                            + (f", at {b['last'].astimezone(et):%H:%M} ET"
@@ -771,14 +804,14 @@ class _Build:
                            + f", from task{'s' if len(b['tasks']) != 1 else ''} "
                            + ', '.join(str(t) for t in sorted(b['tasks']))
                            + (f" at {sites}" if sites else '') + '.'
-                           + (f" Delivered {delivered:,} of {target:,} events ({100 * delivered / target:.0f}%)."
+                           + (f" {b['campaign']} has {delivered:,} of {target:,} events ({100 * delivered / target:.0f}%)."
                               if delivered is not None and target else '')
                            + (' Target met.' if met else ' Finished.' if finished else ' Still running.'))})
         items.sort(key=lambda i: i['last_at'] or '', reverse=True)
         files = sum(i['files'] for i in items)
         events = sum(i['events'] for i in items)
-        return {'pcs': len(items), 'files': files, 'events': events, 'window_hours': hours,
-                'link': f'{PUBLIC}/snapper/epicprod/campaign/',
+        return {'pcs': len({i['pc'] or i['link'] for i in items}), 'files': files, 'events': events,
+                'window_hours': hours, 'link': f'{PUBLIC}/snapper/epicprod/campaign/',
                 'detail': (f"{len(items)} physics configuration{'s' if len(items) != 1 else ''} "
                            f"received {files:,} RECO files, {events:,} events at JLab in {hours} h"
                            if items else f'no science arrived at JLab in {hours} h'),
@@ -1410,6 +1443,7 @@ def build():
     ended = b.part('ended', lambda: b.ended('computingsite'), {})
     failures = b.part('failures', b.top_failures, {})
     opened = b.part('harvester', b.opened, {})
+    node_ceilings = _node_ceilings()
     workers = b.part('harvester_workers', b.workers_now, {})
     pandastatus =b.part('queue_status', lambda: b.queue_status(names), {})
     decisions = b.part('front', lambda: b.front_decisions(names), {})
@@ -1475,6 +1509,7 @@ def build():
                     supply = _pilot_supply_part(pilots.get(q), int(c.get('not_started') or 0),
                                                 *opened.get(q, (0, 0)), workers=workers.get(q),
                                                 operator_limit=(_worker_limit(cfg, q) or {}).get('limit'),
+                                                node_ceiling=node_ceilings.get(q),
                                                 startable=(pilot_supply.judge(pilots.get(q), activated.get(q, 0), b.now)
                                                            if activated is not None else None))
                 health = _health({'prod_activity': activity, 'canary': canary_part,

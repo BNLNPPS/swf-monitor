@@ -290,7 +290,10 @@ A queue's parts:
   (Perlmutter's node ceiling): a full queue is due no pilot, so the part
   is `green` and an operator's limit is its own Report line (Torre
   Wenaus, 2026-10-28, when GREX, full at its 300-core limit, read red
-  here). `grey` when
+  here). When the report carries no `maxWorkers`, the queue's recorded
+  ceiling in SysConfig `comp.node_ceilings` is used: the Perlmutter
+  report reads the queue configuration from NERSC, and that read can
+  fail. `grey` when
   the report is more than fifteen minutes old or the limit harvester
   applies is not yet reported; otherwise `green`, with the counts in the
   note. A limit is fixed when the queue sets no ratio or a ratio of zero:
@@ -758,21 +761,25 @@ configuration, for the dashboard's panel under the completed tasks
 (Torre Wenaus, 2026-10-24): the RECO files the finished production jobs
 registered and their events, from each job's payload report (the record the
 JLab Rucio pillar reads), and the Event Service closes registered (Storage,
-above), grouped by task and the task's PC (`_task_pcs`, as for
-`completed`).
+above), grouped by task and the task's PC and campaign (`_task_pcs`, as
+for `completed`).
 
 - `pcs`, `files`, `events`, `window_hours` (24), `link` (the campaign view)
   and `detail` (the totals in words).
-- `items`, newest arrival first, each with `pc`, `physics` (PCS's one-line
+- `items`, newest arrival first, each with `pc`, `campaign`, `physics` (PCS's one-line
   summary), `label` (the physics in a row's width: the summary without its
   generator and requester tail, units or repeated nucleus), `state`
   (`finished` when every task delivering to it in the window has ended or
   the plan's target is met, past it included, else `running`), `files`, `events`, `tasks`, `sites`, `first_at` and `last_at`
   (ISO, the first and last registering job's end), `delivered_events` and
-  `target_events` (the plan's, read from the stored completion record
-  `prod_hub_campaign_completion` without building it), `link` (the PC's
-  page) and `detail`: the physics, the 24-hour files and events with their
-  times, tasks and sites, and the plan's delivered against target.
+  `target_events`, `link` (the PC's page) and `detail`: the physics, the
+  24-hour files and events with their times, tasks and sites, and the
+  campaign's delivered against target.
+- `target_events` is the plan's for the item's own campaign, since
+  campaigns share configurations. `delivered_events` is that campaign's
+  count in the stored completion record (`prod_hub_campaign_completion`,
+  read without building it), which rests on the daily delivery snap, plus
+  the events registered since that snap's time.
 
 ### Trends
 
