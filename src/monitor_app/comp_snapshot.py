@@ -198,9 +198,10 @@ def _pilot_display(pilots):
 
 def _node_ceilings():
     """{queue: the most nodes it may hold}, SysConfig ``comp.node_ceilings``:
-    Perlmutter's Event Service queue at five (Torre Wenaus, 2026-10-28)."""
+    Perlmutter's Event Service queue at six, for a target of five running
+    (Torre Wenaus, 2026-12-29)."""
     from monitor_app.models import SysConfig
-    value = SysConfig.get_setting('comp.node_ceilings', {'NERSC_Perlmutter_epic_es': 5})
+    value = SysConfig.get_setting('comp.node_ceilings', {'NERSC_Perlmutter_epic_es': 6})
     return value if isinstance(value, dict) else {}
 
 

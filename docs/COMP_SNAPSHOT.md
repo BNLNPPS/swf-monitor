@@ -481,9 +481,11 @@ OSG. Queue identifiers and links retain their canonical names.
     reason is recorded;
   - a whole-node queue holding more **nodes** than its ceiling, red: its
     workers running and waiting in PanDA's worker table (the queue's
-    `workers_now`) against SysConfig `comp.node_ceilings` (Perlmutter's
-    Event Service queue at five; Torre Wenaus, 2026-10-28: "5 IS OUR MAX"),
-    whose enforcement is the Harvester worker limit.
+    `workers_now`) against SysConfig `comp.node_ceilings`, whose enforcement
+    is the Harvester worker limit. Perlmutter's Event Service queue is at
+    six: its target is five nodes, and the sixth request waits in line at
+    NERSC to keep about five running (Torre Wenaus, 2026-12-29;
+    swf-epicprod docs/NERSC_PERLMUTTER.md).
 
   OSG's fair-share limit is routine and has no line (Torre Wenaus,
   2026-12-22).
