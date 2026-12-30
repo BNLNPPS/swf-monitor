@@ -262,7 +262,7 @@ def _sse_auth_user(request):
                 user = Token.objects.get(key=auth_header[6:]).user
             except Token.DoesNotExist:
                 pass
-    return user if user.is_authenticated else None
+    return user if user.is_active else None
 
 
 def _register_sse_subscriber(client_id, ip, location, filters):

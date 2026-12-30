@@ -5,7 +5,11 @@
 <div class="container-fluid px-3">
   <h2>Action withheld</h2>
   <p style="max-width: 60em;">{{ refusal|urlize }}</p>
+  {% if user.is_authenticated %}
   <p>Reading the monitor is unaffected. Your standing is shown on your
     <a href="{% url 'monitor_app:account' %}?tab=account">account page</a>.</p>
+  {% else %}
+  <p>The pages open to visitors can still be read.</p>
+  {% endif %}
 </div>
 {% endblock %}

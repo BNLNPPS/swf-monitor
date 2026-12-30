@@ -34,6 +34,9 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from monitor_api import post_json  # noqa: E402
+
 # record-submission is idempotent on the jediTaskID, so retrying a failed POST
 # is safe (a partial success won't double-record). Closes transient orphans.
 RECORD_ATTEMPTS = 3
@@ -62,24 +65,6 @@ def _api_get(base, path, query, token):
         return r.read().decode()
 
 
-def _api_post_json(base, path, query, body, token, owner=None):
-    import json
-    url = f"{base.rstrip('/')}{path}?{urllib.parse.urlencode(query)}"
-    data = json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("Content-Type", "application/json")
-    # record-submission is owner-gated (IsOwnerOrReadOnly: created_by ==
-    # request.user.username). On-host, TunnelAuthentication trusts X-Remote-User
-    # on localhost requests, so we authenticate as the task owner without a
-    # secret. Off-host, a DRF token for that owner is the fallback.
-    if owner:
-        req.add_header("X-Remote-User", owner)
-    if token:
-        req.add_header("Authorization", f"Token {token}")
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode()
-
-
 def main():
     ap = argparse.ArgumentParser(description="Submit a PCS ProdTask to PanDA via prun.")
     ap.add_argument("--task-name", required=True, help="ProdTask.name to submit")
@@ -91,8 +76,8 @@ def main():
                     help="DRF token for the monitor API record-submission POST "
                          "(SWFMON_TOKEN; read-only command GET needs none)")
     ap.add_argument("--owner", default=os.environ.get("SWF_TASK_OWNER", ""),
-                    help="ProdTask.created_by (Django username); sent as X-Remote-User "
-                         "so the on-host tunnel authenticates the owner-gated record write")
+                    help="ProdTask.created_by (Django username); names the caller of "
+                         "the record write on the host when there is no token")
     ap.add_argument("--auth-vo", default=DEFAULT_AUTH_VO,
                     help="PANDA_AUTH_VO for the submission (default EIC.production)")
     ap.add_argument("--pclient-setup", default=DEFAULT_PCLIENT_SETUP,
@@ -156,9 +141,9 @@ def main():
     last_err = None
     for attempt in range(1, RECORD_ATTEMPTS + 1):
         try:
-            _api_post_json(args.swf_monitor_url, "/pcs/api/prod-tasks/record-submission/",
-                           {"name": args.task_name}, {"jedi_task_id": jedi_task_id},
-                           args.token, owner=args.owner)
+            post_json(args.swf_monitor_url, "/pcs/api/prod-tasks/record-submission/",
+                      {"name": args.task_name}, {"jedi_task_id": jedi_task_id},
+                      args.token, owner=args.owner)
             _log(f"recorded jediTaskID={jedi_task_id} on ProdTask {args.task_name}")
             print(jedi_task_id)
             return 0

@@ -168,7 +168,7 @@ class SubmissionNamespaceTest(unittest.TestCase):
              self.assertRaisesRegex(RuntimeError, 'catalog gone'):
             submit._precreate_outputs(task, SimpleNamespace(canary_stamp=None, trial=False))
         args = SimpleNamespace(panda_tasks_id=7, swf_monitor_url='http://x', task_name='t', token='', owner='')
-        with patch.object(submit, '_api_post_json') as post:
+        with patch.object(submit, 'post_json') as post:
             submit._record_submission_failure(args, 'why', task)
             submit._record_submission_failure(args, 'why')
         self.assertEqual([[d['dataset'] for d in call.args[3]['output_datasets']] for call in post.call_args_list],

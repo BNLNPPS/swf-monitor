@@ -632,7 +632,7 @@ class EpicProdOpsAgent(BaseAgent):
         the UI reads — so, like fetch_payload_log, there is no bus reply."""
         task_name = m["task_name"]
         cmd = [sys.executable, str(SUBMIT_SCRIPT), "--task-name", str(task_name)]
-        if m.get("owner"):          # X-Remote-User for the owner-gated record write
+        if m.get("owner"):          # names the caller of the record write without a token
             cmd += ["--owner", str(m["owner"])]
         self.logger.info(f"PRODOPS submit_task: {task_name}")
         t0 = time.monotonic()
@@ -727,7 +727,7 @@ class EpicProdOpsAgent(BaseAgent):
         cmd = [sys.executable, str(SUBMIT_EVGEN_SCRIPT), "--task-name", str(task_name)]
         if m.get("panda_tasks_id"):
             cmd += ["--panda-tasks-id", str(m["panda_tasks_id"])]
-        if m.get("owner"):          # X-Remote-User for the owner-gated record write
+        if m.get("owner"):          # names the caller of the record write without a token
             cmd += ["--owner", str(m["owner"])]
         if m.get("residual"):       # residual .tryN over the undelivered remainder
             cmd += ["--residual"]

@@ -40,15 +40,15 @@ import importlib.util
 import json
 import os
 import sys
-import urllib.parse
-import urllib.request
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(THIS_DIR, '..', 'src'))
+sys.path[:0] = [os.path.join(THIS_DIR, '..', 'src'), THIS_DIR]
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'swf_monitor_project.settings')
 
 import django  # noqa: E402
 django.setup()
+
+from monitor_api import post_json  # noqa: E402
 
 # The credential and the client are the EVGEN registration doer's, as the
 # registrar's are, so every writer into the JLab catalog shares one identity.
@@ -70,29 +70,14 @@ def _log(msg):
     print(msg, file=sys.stderr, flush=True)
 
 
-def _record_acceptance(base, owner, token, task_name, body):
-    """POST the acceptance to PCS as the operator; the endpoint is the one
-    writer of the record (record-content-acceptance)."""
-    query = urllib.parse.urlencode({'name': task_name})
-    url = f"{base.rstrip('/')}/pcs/api/prod-tasks/record-content-acceptance/?{query}"
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST')
-    req.add_header('Content-Type', 'application/json')
-    if owner:
-        req.add_header('X-Remote-User', owner)
-    if token:
-        req.add_header('Authorization', f'Token {token}')
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return r.read().decode()
-
-
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--task', required=True, help='the task by composed name')
     parser.add_argument('--dataset', required=True,
                         help='the dataset name the finding named (scope optional)')
     parser.add_argument('--owner', default='',
-                        help="the task's owner; sent as X-Remote-User for the "
-                             "owner-gated record write")
+                        help="the task's owner; names the caller of the record "
+                             "write on the host when there is no token")
     parser.add_argument('--requested-by', default='',
                         help='the operator who accepted, recorded as such')
     parser.add_argument('--swf-monitor-url',
@@ -186,8 +171,9 @@ def main():
         'accepted_by': args.requested_by or args.owner,
     }
     try:
-        _record_acceptance(args.swf_monitor_url, args.owner, args.token,
-                           finding['task'], body)
+        # The endpoint is the one writer of the record.
+        post_json(args.swf_monitor_url, '/pcs/api/prod-tasks/record-content-acceptance/',
+                  {'name': finding['task']}, body, args.token, owner=args.owner, timeout=60)
     except Exception as e:                                    # noqa: BLE001
         # The detach stands; the record does not. Loud, with what to re-record.
         summary['error'] = f'record-content-acceptance failed: {e}'

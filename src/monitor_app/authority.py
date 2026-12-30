@@ -155,6 +155,14 @@ def may_act(record):
             or record.get('ops') is True)
 
 
+def is_deactivated(username):
+    """Whether ``username`` is an account an administrator deactivated
+    (Django's ``is_active``). A name with no account yet is not one."""
+    from django.contrib.auth import get_user_model
+
+    return get_user_model().objects.filter(username=username, is_active=False).exists()
+
+
 def is_ops(record):
     """Whether a record carries the operations role."""
     if not isinstance(record, dict):

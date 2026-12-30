@@ -23,6 +23,24 @@ def is_tunnel_request(request):
     return _is_localhost(request)
 
 
+def tunnel_account(request):
+    """The account a localhost request names in X-Remote-User, made on first
+    use, or None for a request that names none. It may be deactivated, and
+    then signs nobody in: callers check ``is_active``."""
+    if not _is_localhost(request):
+        return None
+    remote_user = request.META.get('HTTP_X_REMOTE_USER', '').strip()
+    if not remote_user:
+        return None
+    user, created = get_user_model().objects.get_or_create(
+        username=remote_user,
+        defaults={'is_active': True},
+    )
+    if created:
+        logger.info(f"Auto-created user '{remote_user}' from tunnel proxy")
+    return user
+
+
 class TunnelAuthentication(BaseAuthentication):
     """DRF authentication backend for SSH tunnel (localhost) requests.
 
@@ -30,33 +48,27 @@ class TunnelAuthentication(BaseAuthentication):
     CSRF. Must be listed BEFORE SessionAuthentication in authentication_classes
     so DRF uses it first for tunnel requests and never reaches CSRF checks.
 
-    Returns None (skip) for non-localhost requests, and for localhost requests
-    carrying no X-Remote-User, letting the next backend try. It used to fall
-    back to a generic 'swf-remote-proxy' user in that second case, which made
-    any localhost request without the header — a valid token, a garbage
-    token, nothing at all — act as that user before a token was ever read;
-    the hourly production-record writer ran under it (docs/AUTHORITY.md).
+    Returns None (skip) for non-localhost requests, for localhost requests
+    carrying no X-Remote-User, and for a deactivated account, letting the next
+    backend try. It used to fall back to a generic 'swf-remote-proxy' user in
+    that second case, which made any localhost request without the header — a
+    valid token, a garbage token, nothing at all — act as that user before a
+    token was ever read; the hourly production-record writer ran under it
+    (docs/AUTHORITY.md).
     swf-remote's own service calls name their identity explicitly.
     """
 
     def authenticate(self, request):
-        if not _is_localhost(request):
-            return None
-        remote_user = request.META.get('HTTP_X_REMOTE_USER', '').strip()
-        if not remote_user:
-            return None
-        User = get_user_model()
-        user, created = User.objects.get_or_create(
-            username=remote_user,
-            defaults={'is_active': True},
-        )
-        if created:
-            logger.info(f"Auto-created user '{remote_user}' from tunnel proxy")
-        return (user, None)
+        user = tunnel_account(request)
+        return (user, None) if user is not None and user.is_active else None
 
 
 class TunnelAuthMiddleware:
     """Auto-authenticate requests from localhost (SSH tunnel proxy).
+
+    A deactivated account is not signed in. It reads what a visitor may, and
+    its writes are refused here, whatever else the request carries, so that
+    it does not pass the authority gate as a request carrying no person.
 
     Must be placed after AuthenticationMiddleware in MIDDLEWARE.
     """
@@ -73,18 +85,16 @@ class TunnelAuthMiddleware:
             # whose token the proxy can't forward) are not rejected. Direct
             # browser users (non-localhost) keep full CSRF protection.
             request._dont_enforce_csrf_checks = True
-        if not request.user.is_authenticated and _is_localhost(request):
-            remote_user = request.META.get('HTTP_X_REMOTE_USER', '').strip()
-            if remote_user:
-                User = get_user_model()
-                user, created = User.objects.get_or_create(
-                    username=remote_user,
-                    defaults={'is_active': True},
-                )
-                if created:
-                    logger.info(f"Auto-created user '{remote_user}' from tunnel proxy")
-                request.user = user
+        if not request.user.is_authenticated:
+            user = tunnel_account(request)
             # No X-Remote-User → leave request anonymous (proxy user not logged in)
+            if user is not None and user.is_active:
+                request.user = user
+            elif user is not None and request.method in _UNSAFE_METHODS:
+                logger.info('deactivated account: refused %s %s by %s',
+                            request.method, request.path_info, user.username)
+                return _refused(request, f'The account {user.username} is deactivated. '
+                                         'An administrator can activate it.')
         return self.get_response(request)
 
 
@@ -107,6 +117,25 @@ AUTHORITY_EXEMPT_URL_NAMES = frozenset({
 
 _UNSAFE_METHODS = frozenset({'POST', 'PATCH', 'PUT', 'DELETE'})
 _JSON_PATH_PREFIXES = ('/api/', '/pcs/api/', '/mcp')
+
+
+def _wants_json(request):
+    path = request.path_info
+    if path.startswith(_JSON_PATH_PREFIXES):
+        return True
+    accept = request.META.get('HTTP_ACCEPT', '')
+    return ('application/json' in accept
+            or request.content_type == 'application/json')
+
+
+def _refused(request, text):
+    """A refused write, as JSON or as a page."""
+    if _wants_json(request):
+        return JsonResponse({'error': text, 'authority': 'refused'},
+                            status=403)
+    from django.shortcuts import render
+    return render(request, 'monitor_app/authority_refused.html',
+                  {'refusal': text}, status=403)
 
 
 class AuthorityGateMiddleware:
@@ -137,15 +166,6 @@ class AuthorityGateMiddleware:
                 return refusal
         return self.get_response(request)
 
-    @staticmethod
-    def _wants_json(request):
-        path = request.path_info
-        if path.startswith(_JSON_PATH_PREFIXES):
-            return True
-        accept = request.META.get('HTTP_ACCEPT', '')
-        return ('application/json' in accept
-                or request.content_type == 'application/json')
-
     def _refusal(self, request):
         from django.urls import Resolver404, resolve
 
@@ -173,12 +193,7 @@ class AuthorityGateMiddleware:
             return None
         logger.info('authority: refused %s %s by %s', request.method,
                     request.path_info, user.username)
-        if self._wants_json(request):
-            return JsonResponse({'error': text, 'authority': 'refused'},
-                                status=403)
-        from django.shortcuts import render
-        return render(request, 'monitor_app/authority_refused.html',
-                      {'refusal': text}, status=403)
+        return _refused(request, text)
 
 
 class MCPAuthMiddleware:

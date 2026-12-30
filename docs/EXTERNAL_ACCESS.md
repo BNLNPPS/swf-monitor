@@ -78,7 +78,8 @@ action:
    the proxy does not carry) and usually redirects (which the proxy cannot
    relay).
 2. **Authenticate by `X-Remote-User`**, set by the proxy from the logged-in
-   user — not Django session/CSRF.
+   user — not Django session/CSRF. A deactivated account is not signed in
+   (AUTHORITY.md, Deactivated accounts).
 3. **Return JSON, never a redirect** (e.g. `202 {"status": "queued"}`). A 3xx
    becomes a 502 at the proxy boundary.
 4. **Do not branch on dropped headers.** `X-Requested-With`, `X-CSRFToken`, and
@@ -121,10 +122,11 @@ correlation headers, `Accept` and `Content-Type`, and never a client
 `Authorization` header; status and body are relayed untouched. The
 monitor's MCP guard (`swf_monitor_project/mcp_asgi.py`) accepts a request
 from the localhost hop that carries `X-Remote-User` as that user, the
-same trust the REST tier gives the tunnel; every other caller presents
-the bearer token. Tools that take a `username` default it to the
-forwarded identity (`monitor_app.mcp.common.CALLER`), so a proxied caller
-acts as the signed-in person, not as a name it declares.
+same trust the REST tier gives the tunnel, unless the account is
+deactivated; every other caller presents the bearer token. Tools that
+take a `username` default it to the forwarded identity
+(`monitor_app.mcp.common.CALLER`), so a proxied caller acts as the
+signed-in person, not as a name it declares.
 
 Headless LLM clients cannot complete a browser sign-in, so the `mcp/`
 route authenticates them by a per-user token issued on swf-remote
