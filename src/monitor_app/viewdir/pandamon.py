@@ -44,6 +44,7 @@ from ..cell_fmt import fill_cell
 from ..pools import readings_by_queue
 from ..workers import worker_reading, allocation_product
 from ..es_reading import es_reading
+from .. import payload_logs
 from ..activemq_connection import ActiveMQConnectionManager
 from ..epicprod_inventory import (
     cached_payload_log_parts,
@@ -1584,14 +1585,10 @@ def panda_payload_log(request, pandaid):
             f"job {pandaid}: no Rucio log dataset registered (job may not be complete yet).\n",
             status=404, content_type='text/plain; charset=utf-8')
 
-    cache_root = getattr(settings, 'SWF_TMP_DIR', '/data/swf-tmp')
-    jobdir = os.path.join(cache_root, 'panda-logs', str(jeditaskid), str(pandaid))
     force = bool(request.GET.get('force'))
     max_attempts = getattr(settings, 'EPICPROD_MAX_FETCH_ATTEMPTS', 3)
 
-    # Cache hit: the doer writes '.done' last, so this is only true once the dir
-    # is fully populated — never keyed on a single member (a log may lack stdout).
-    if not force and os.path.isfile(os.path.join(jobdir, '.done')):
+    if not force and payload_logs.is_cached(jeditaskid, pandaid):
         parts = []
         for part in cached_payload_log_parts(jeditaskid, pandaid):
             parts.append(f"===== {part['name']} =====\n{part['text']}\n")
@@ -1599,12 +1596,7 @@ def panda_payload_log(request, pandaid):
                             content_type='text/plain; charset=utf-8')
 
     # Prior-failure marker the agent wrote, if any.
-    err = None
-    try:
-        with open(os.path.join(jobdir, '.error')) as f:
-            err = json.load(f)
-    except (OSError, ValueError):
-        err = None
+    err = payload_logs.fetch_error(jeditaskid, pandaid)
 
     # Past the retry cap: surface the failure and stop auto-retrying. ?force=1 overrides.
     if err and not force and err.get('attempts', 0) >= max_attempts:
@@ -1616,21 +1608,9 @@ def panda_payload_log(request, pandaid):
             status=502, content_type='text/plain; charset=utf-8')
 
     # Miss (or forced / under-cap retry): ask the prod-ops agent to fetch it.
-    # The agent runs under the 'prodops' namespace and filters on it, so every
-    # caller must address it explicitly.
-    msg = {'msg_type': 'fetch_payload_log', 'namespace': 'prodops',
-           'scope': scope, 'lfn': lfn,
-           'jeditaskid': str(jeditaskid), 'pandaid': str(pandaid),
-           'requested_by': (request.user.username
-                            if request.user.is_authenticated else '')}
-    if force:
-        msg['force'] = True
-    try:
-        triggered = ActiveMQConnectionManager().send_message(
-            '/queue/epicprod.ops', json.dumps(msg))
-    except Exception as e:
-        logger.error(f"payload-log fetch trigger failed for job {pandaid}: {e}")
-        triggered = False
+    triggered = payload_logs.request_fetch(
+        scope, lfn, jeditaskid, pandaid, force=force,
+        requested_by=request.user.username if request.user.is_authenticated else '')
 
     if not triggered:
         return HttpResponse(

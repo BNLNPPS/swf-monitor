@@ -34,7 +34,6 @@ import argparse
 import json
 import logging
 import os
-import subprocess
 import sys
 import time
 
@@ -45,36 +44,16 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'swf_monitor_project.settings')
 import django  # noqa: E402
 django.setup()
 
+from monitor_app import payload_logs  # noqa: E402
 from monitor_app.epicprod_inventory import trace_extract  # noqa: E402
 from monitor_app.models import CrashSignature  # noqa: E402
 from monitor_app.segfaults import (dig_candidates, record_trace, representative,  # noqa: E402
                                    reproduction_entry, resolve_log_did, trace_from_report)
 
-DOER = os.path.join(THIS_DIR, 'cache-payload-log.py')
-SWF_TMP_DIR = os.environ.get('SWF_TMP_DIR', '/data/swf-tmp')
 DOER_TIMEOUT = int(os.environ.get('SEGFAULT_DIG_DOER_TIMEOUT', '300'))
 MEMBERS = ('payload.stdout', 'payload.stderr')
 
 log = logging.getLogger('segfault-dig')
-
-
-def fetch_log(scope, lfn, jeditaskid, pandaid):
-    """The cached log directory after the doer ran, or (None, reason)."""
-    jobdir = os.path.join(SWF_TMP_DIR, 'panda-logs', str(jeditaskid), str(pandaid))
-    if os.path.exists(os.path.join(jobdir, '.done')):
-        return jobdir, ''
-    cmd = [sys.executable, DOER, '--scope', scope, '--lfn', lfn,
-           '--jeditaskid', str(jeditaskid), '--pandaid', str(pandaid)]
-    try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=DOER_TIMEOUT)
-    except subprocess.TimeoutExpired:
-        return None, f'log fetch timed out after {DOER_TIMEOUT}s'
-    for line in (p.stderr or '').splitlines():
-        log.info('  cache-payload-log: %s', line[:200])
-    if p.returncode != 0 or not os.path.exists(os.path.join(jobdir, '.done')):
-        errs = [l for l in (p.stderr or '').splitlines() if l.startswith('ERROR')]
-        return None, (errs[-1] if errs else f'doer exited {p.returncode}')[:300]
-    return jobdir, ''
 
 
 def dig(sig, pandaid=None):
@@ -113,7 +92,7 @@ def dig(sig, pandaid=None):
         record_trace(sig, {'trace_status': 'log_unavailable'}, pandaid, reason)
         return {'key': sig.key, 'pandaid': pandaid, 'trace_status': 'log_unavailable',
                 'reason': reason}
-    jobdir, reason = fetch_log(scope, lfn, jeditaskid, pandaid)
+    jobdir, reason = payload_logs.run_doer(scope, lfn, jeditaskid, pandaid, DOER_TIMEOUT)
     if jobdir is None:
         record_trace(sig, {'trace_status': 'log_unavailable'}, pandaid, reason)
         return {'key': sig.key, 'pandaid': pandaid, 'trace_status': 'log_unavailable',

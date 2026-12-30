@@ -8,10 +8,10 @@ from io import StringIO
 from pathlib import PurePosixPath
 from urllib.parse import urlparse
 
-from django.conf import settings
 from django.db import OperationalError, ProgrammingError, transaction
 from django.utils import timezone
 
+from . import payload_logs
 from .models import EpicProdFile, EpicProdJob
 
 logger = logging.getLogger(__name__)
@@ -425,34 +425,13 @@ def _timeline_from_log_text(text, transfer=None):
     return events
 
 
-def _fetch_job_log_texts(pandaid):
-    texts = []
-    try:
-        from askpanda_atlas.log_analysis_impl import _fetch_log_text
-        from decouple import config
-        base_url = config('PANDA_BASE_URL', default='https://pandamon01.sdcc.bnl.gov')
-        for filename in ('payload.stdout', 'payload.stderr', 'pilotlog.txt'):
-            try:
-                text = _fetch_log_text(pandaid, filename, base_url, timeout=30)
-            except Exception as exc:
-                logger.warning("epicprod inventory log fetch failed for %s/%s: %s",
-                               pandaid, filename, exc)
-                continue
-            if text:
-                texts.append(text)
-    except Exception as exc:
-        logger.warning("epicprod inventory log fetch unavailable for %s: %s", pandaid, exc)
-    return texts
-
-
 def cached_payload_log_parts(jeditaskid, pandaid):
     """Read payload-log cache members written by the prod-ops agent."""
     if not (jeditaskid and pandaid):
         return []
-    cache_root = getattr(settings, 'SWF_TMP_DIR', '/data/swf-tmp')
-    jobdir = os.path.join(cache_root, 'panda-logs', str(jeditaskid), str(pandaid))
-    if not os.path.isfile(os.path.join(jobdir, '.done')):
+    if not payload_logs.is_cached(jeditaskid, pandaid):
         return []
+    jobdir = payload_logs.job_dir(jeditaskid, pandaid)
     parts = []
     for name in PAYLOAD_LOG_MEMBERS:
         path = os.path.join(jobdir, name)
@@ -994,18 +973,16 @@ def diagnosis_for_study_data(study_data, epicprod_job=None, fetch_logs=False):
     log_analysis = study_data.get('log_analysis') or {}
     log_texts = [log_analysis.get('log_excerpt') or '']
     cached_texts = cached_payload_log_texts(jeditaskid, pandaid)
+    # study_job has already asked for the log of a job it analysed.
+    if fetch_logs and not cached_texts and 'log_analysis' not in study_data:
+        payload_logs.ensure_cached(study_data.get('log_file'), jeditaskid, pandaid)
+        cached_texts = cached_payload_log_texts(jeditaskid, pandaid)
     log_texts.extend(cached_texts)
-    fetched_texts = []
-    if fetch_logs and not cached_texts:
-        fetched_texts = _fetch_job_log_texts(pandaid)
-        log_texts.extend(fetched_texts)
     diagnosis = diagnosis_from_log_texts(
         log_texts, job=job, worker=study_data.get('harvester'))
     diagnosis['last_refreshed_at'] = ''
     diagnosis['source'] = (
-        'payload_log_cache' if cached_texts
-        else 'live_payload_logs' if fetched_texts
-        else 'study_job'
+        'payload_log_cache' if cached_texts else 'study_job'
     )
     return diagnosis
 
@@ -1025,7 +1002,6 @@ def sync_job_from_study_data(study_data):
     log_analysis = study_data.get('log_analysis') or {}
     log_texts = [log_analysis.get('log_excerpt') or '']
     log_texts.extend(cached_payload_log_texts(jeditaskid, pandaid))
-    log_texts.extend(_fetch_job_log_texts(pandaid))
     diagnosis = diagnosis_from_log_texts(
         log_texts, job=job, worker=study_data.get('harvester'))
     phase = diagnosis['phase']

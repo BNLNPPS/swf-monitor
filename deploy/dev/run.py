@@ -54,7 +54,7 @@ def configure():
     # Use only service connections needed by the monitor. No bot or publisher.
     keys = {"SECRET_KEY", "SWF_ALLOWED_HOSTS", "MCP_BEARER_TOKEN", "SWF_API_TOKEN",
             "REDIS_URL", "REQUESTS_CA_BUNDLE", "NO_PROXY", "CORUN_BASE_URL",
-            "CORUN_API_TOKEN", "PANDA_BASE_URL", "CANARY_PANDA_DSN", "X509_USER_PROXY"}
+            "CORUN_API_TOKEN", "CANARY_PANDA_DSN", "X509_USER_PROXY"}
     prefixes = ("DB_", "PANDA_DB_", "IDDS_DB_", "CANARY_DB_", "ACTIVEMQ_",
                 "SWF_TEAMCOMMS_", "AUTH0_", "RUCIO_")
     os.environ.update({k: v for k, v in env.items() if k in keys or k.startswith(prefixes)})

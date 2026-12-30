@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.db import connections
 
+from .. import payload_logs
 from ..error_corrections import apply_to_summary
 from ..error_corrections import exit_counts_of as _exit_counts_of
 
@@ -3179,7 +3180,7 @@ def condor_log_events(batchlog_url, timeout_s=BATCH_LOG_TIMEOUT_S):
 
 
 def study_job(pandaid, include_batch_reason=False, include_log_analysis=True,
-              fetch_remote=True):
+              fetch_remote=True, log_wait=payload_logs.ASK_WAIT_S):
     """Deep study of a single PanDA job — full record, files, harvester logs, errors.
 
     ``include_batch_reason`` fetches the harvester's condor event log for
@@ -3192,6 +3193,10 @@ def study_job(pandaid, include_batch_reason=False, include_log_analysis=True,
     passes ``False`` and is served the listing captured earlier off that
     path; the sweeps that run outside a request leave it on, and a final
     job's listing is captured as they go.
+
+    ``log_wait`` is how long the log analysis waits, in seconds, for the
+    ops agent to bring the log of a job whose log is not cached
+    (``payload_logs.ensure_cached``). With 0 it asks and does not wait.
     """
     conn = connections['panda']
 
@@ -3469,22 +3474,27 @@ def study_job(pandaid, include_batch_reason=False, include_log_analysis=True,
     # 5. Log analysis for failure-adjacent statuses. 'closed' covers
     # lost-heartbeat (pilot killed at slot boundary before reporting back);
     # its pilot log on NERSC CFS is the only window into what happened.
-    # Two live fetches with thirty-second timeouts, so never in a page
-    # render: a page that waits on another host is a page that hangs when
-    # that host is slow, and no template reads this. The MCP study tool and
-    # the inventory sync, which are not renders, keep it.
+    # It waits for the log's fetch, and may read the pilot log from another
+    # host, so never in a page render: a page that waits on another host is
+    # a page that hangs when that host is slow, and no template reads this.
+    # The MCP study tool and the inventory sync, which are not renders,
+    # keep it.
     jobstatus = job.get('jobstatus', '')
     if include_log_analysis and jobstatus in ('failed', 'holding', 'cancelled', 'closed'):
         try:
             from askpanda_atlas.log_analysis_impl import (
-                _select_log_filename, _fetch_log_text,
-                extract_log_excerpt, classify_failure,
+                _select_log_filename, extract_log_excerpt, classify_failure,
             )
-            from decouple import config
-            base_url = config('PANDA_BASE_URL', default='https://pandamon01.sdcc.bnl.gov')
             log_filename = _select_log_filename(job)
-            log_text = _fetch_log_text(pandaid, log_filename, base_url, timeout=30)
-            log_source = 'filebrowser'
+            jeditaskid = job.get('jeditaskid')
+            # A holding job's log has no replica until the server registers it.
+            if jobstatus == 'holding':
+                log_reason = 'the job is holding; its log is not registered yet'
+            else:
+                _, log_reason = payload_logs.ensure_cached(
+                    log_file, jeditaskid, pandaid, wait=log_wait)
+            log_text = payload_logs.member_text(jeditaskid, pandaid, log_filename)
+            log_source = 'rucio'
 
             # Fallback: fetch pilot log directly from its URL (NERSC portal for
             # Perlmutter, Harvester-published URL elsewhere).
@@ -3529,6 +3539,7 @@ def study_job(pandaid, include_batch_reason=False, include_log_analysis=True,
                 result['log_analysis'] = {
                     'log_available': False,
                     'log_filename': log_filename,
+                    'log_reason': log_reason or f'the log holds no {log_filename}',
                 }
         except Exception as e:
             logger.error(f"study_job log analysis failed: {e}")

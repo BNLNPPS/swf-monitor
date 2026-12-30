@@ -34,6 +34,7 @@ from datetime import datetime, timezone as dt_timezone
 from django.db import connections
 from django.utils import timezone
 
+from . import payload_logs
 from .epicprod_inventory import TRACE_MAX_FRAMES
 from .models import CrashSignature, EpicProdJob, SysConfig
 
@@ -948,21 +949,28 @@ def _fatal_lines(text):
 
 def read_input_fatal(sig, fetch=None):
     """Give a bad-input signature its reading when it has none: the FATAL
-    lines of the first representative whose payload log holds any, read
-    through the PanDA monitor's file browser (as the job study reads it).
-    ``fetch(pandaid)`` returns the payload.stdout text, for tests. Returns
-    True when a reading was recorded (SEGFAULT_DIAGNOSIS.md, Bad input)."""
+    lines of the first representative whose payload log holds any.
+    ``fetch(pandaid)`` returns the payload.stdout text, by default through
+    the payload-log doer, so the caller runs under the account that holds
+    the Rucio proxy. Returns True when a reading was recorded
+    (SEGFAULT_DIAGNOSIS.md, Bad input)."""
     data = dict(sig.data or {})
     reading = dict(data.get('input') or {})
     if reading.get('fatal'):
         return False
     if fetch is None:
-        from askpanda_atlas.log_analysis_impl import _fetch_log_text
-        from decouple import config
-        base_url = config('PANDA_BASE_URL', default='https://pandamon01.sdcc.bnl.gov')
-
         def fetch(pid):
-            return _fetch_log_text(pid, 'payload.stdout', base_url, timeout=30)
+            job = EpicProdJob.objects.filter(pandaid=int(pid)).only('jeditaskid').first()
+            task = job.jeditaskid if job else None
+            if not task:
+                raise LookupError('the job is not in the inventory')
+            scope, lfn = resolve_log_did(pid, task)
+            if not lfn:
+                raise LookupError('no log file on the PanDA record')
+            jobdir, reason = payload_logs.run_doer(scope, lfn, task, pid)
+            if jobdir is None:
+                raise LookupError(reason)
+            return payload_logs.member_text(task, pid, 'payload.stdout')
     for pid in data.get('representatives') or []:
         try:
             lines = _fatal_lines(fetch(pid))

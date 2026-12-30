@@ -2926,7 +2926,8 @@ def panda_slash_command(request):
         if subcmd == 'job':
             if not arg or not arg.isdigit():
                 return JsonResponse({'text': 'Usage: `/panda job <pandaid>`'})
-            data = queries.study_job(pandaid=int(arg))
+            # Mattermost drops a slow answer, so the log is asked for, not awaited.
+            data = queries.study_job(pandaid=int(arg), log_wait=0)
             if 'error' in data:
                 return JsonResponse({'text': f"Error: {data['error']}"})
             job = data.get('job', {})
@@ -2956,7 +2957,7 @@ def panda_slash_command(request):
                 lines.append(f"**Files:** {len(files)} total ({len(out)} output, {len(log)} log)")
             la = data.get('log_analysis', {})
             if la.get('log_available'):
-                src = la.get('log_source', 'filebrowser')
+                src = la.get('log_source', 'rucio')
                 lines.append(f"**Log analysis** (via {src}):")
                 lines.append(f"  - Failure type: **{la.get('failure_type', '?')}**")
                 excerpt = la.get('log_excerpt', '')
