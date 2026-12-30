@@ -24,7 +24,8 @@ MCPRequestGuard wraps the MCP Starlette app and enforces:
   identity: a request from the localhost hop (the swf-remote SSH tunnel,
   as Apache reports the client) carrying X-Remote-User is accepted as
   that user without a token, the same trust the REST tier gives the
-  tunnel (EXTERNAL_ACCESS.md). The identity is published to the tools
+  tunnel (EXTERNAL_ACCESS.md); a deactivated account is refused (403).
+  The identity is published to the tools
   through ``monitor_app.mcp.common.CALLER`` so a tool that takes a
   username defaults to it.
 - Path normalization so /swf-monitor/mcp[/...], /mcp[/...], and / all
@@ -38,6 +39,7 @@ from __future__ import annotations
 import contextlib
 import hmac
 import json
+import logging
 import os
 from typing import Any
 
@@ -49,8 +51,11 @@ from starlette.routing import Mount
 
 django.setup()
 
+from asgiref.sync import sync_to_async  # noqa: E402
 from django.conf import settings  # noqa: E402
+from django.db import DatabaseError, close_old_connections  # noqa: E402
 
+from monitor_app.authority import is_deactivated  # noqa: E402
 from monitor_app.mcp import mcp  # noqa: E402
 from monitor_app.mcp.common import CALLER  # noqa: E402
 
@@ -67,6 +72,8 @@ if settings.SWF_TEAMCOMMS_ENABLED:
         browser_csrf_url=PUBLIC_PREFIX + "/browser-csrf",
     )
     _teamcomms_proxy = TrustedProxy(_teamcomms_application)
+
+logger = logging.getLogger(__name__)
 
 _LOCALHOST = ("127.0.0.1", "::1")
 
@@ -135,6 +142,14 @@ async def _send_setup_page(send) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
+def _is_deactivated(username: str) -> bool:
+    # No Django request ends here to close the thread's connection.
+    try:
+        return is_deactivated(username)
+    finally:
+        close_old_connections()
+
+
 class MCPRequestGuard:
     """Enforce auth and finite POST JSON-RPC before FastMCP sees a request."""
 
@@ -179,6 +194,17 @@ class MCPRequestGuard:
             # X-Forwarded-For (--proxy-headers), so a direct client is never
             # seen as localhost.
             if client_host in _LOCALHOST and remote_user:
+                try:
+                    # Not on the shared thread, where a slow tool would hold it up.
+                    deactivated = await sync_to_async(
+                        _is_deactivated, thread_sensitive=False)(remote_user)
+                except DatabaseError:
+                    logger.exception("account check failed")
+                    await _send_json(send, 503, {"error": "Database unavailable"})
+                    return
+                if deactivated:
+                    await _send_json(send, 403, {"error": f"The account {remote_user} is deactivated."})
+                    return
                 token = CALLER.set(remote_user)
                 try:
                     await self.app(scope, receive, send)

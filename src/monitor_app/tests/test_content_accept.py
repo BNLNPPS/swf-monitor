@@ -27,7 +27,7 @@ class Accept(unittest.TestCase):
         with patch.object(sys, 'argv', ['x', '--task', 't', '--dataset', DATASET]), \
                 patch.object(doer._cv, 'tasks_to_check', return_value=['t']), \
                 patch.object(doer._evgen, 'rucio_client', return_value=client), \
-                patch.object(doer, '_record_acceptance', return_value='{}') as recorded, \
+                patch.object(doer, 'post_json', return_value='{}') as recorded, \
                 patch('pcs.content_validation.datasets_of', return_value=[DATASET]), \
                 patch('pcs.content_validation.reconcile', return_value=finding), \
                 patch('pcs.content_validation._dataset_files', return_value=held_after), \
@@ -45,6 +45,8 @@ class Accept(unittest.TestCase):
         self.assertEqual(client.detach_dids.call_args.args[1], DATASET)
         self.assertEqual(out['detached'], [STRAY])
         recorded.assert_called_once()
+        self.assertEqual(recorded.call_args.args[1:3],
+                         ('/pcs/api/prod-tasks/record-content-acceptance/', {'name': 't'}))
 
     def test_a_file_still_there_records_nothing(self):
         code, out, _client, recorded = self.run_it({GOOD: 100, STRAY: 100})

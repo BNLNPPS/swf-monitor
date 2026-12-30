@@ -14,13 +14,12 @@ from urllib.parse import urlsplit
 
 import httpx
 from django.conf import settings
-from django.contrib.auth import get_user_model
 from starlette.responses import JSONResponse
 from teamcomms.service.access import AccessError
 from teamcomms.service.dispatch import database_call
 from teamcomms.service.embedded import HostAuthentication, HostIdentity
 
-from .authority import get_authority, is_ops
+from .authority import get_authority, is_deactivated, is_ops
 
 logger = logging.getLogger(__name__)
 BACKEND_PREFIX = settings.MONITOR_PREFIX + "/teamcomms"
@@ -39,8 +38,7 @@ def one_header(scope, name):
 
 
 def component_permissions(username):
-    account = get_user_model().objects.filter(username=username).only("is_active").first()
-    if account is not None and not account.is_active:
+    if is_deactivated(username):
         raise AccessError("Monitor account is inactive", 401)
     authority = get_authority(username)
     return READ_SCOPES | WRITE_SCOPES, "admin" if is_ops(authority) else "member"

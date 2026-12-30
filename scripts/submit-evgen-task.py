@@ -51,6 +51,9 @@ import time
 import urllib.parse
 import urllib.request
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from monitor_api import post_json  # noqa: E402
+
 RECORD_ATTEMPTS = 3
 # A payload canary's task priority: above the production band, so its one
 # job is dispatched ahead of the queue's production backlog.
@@ -136,19 +139,6 @@ def _api_get(base, path, query, token):
         req.add_header("Authorization", f"Token {token}")
     # A rerun's spec lists every output dataset first.
     with urllib.request.urlopen(req, timeout=180) as r:
-        return r.read().decode()
-
-
-def _api_post_json(base, path, query, body, token, owner=None):
-    url = f"{base.rstrip('/')}{path}?{urllib.parse.urlencode(query)}"
-    data = json.dumps(body).encode()
-    req = urllib.request.Request(url, data=data, method="POST")
-    req.add_header("Content-Type", "application/json")
-    if owner:
-        req.add_header("X-Remote-User", owner)
-    if token:
-        req.add_header("Authorization", f"Token {token}")
-    with urllib.request.urlopen(req, timeout=30) as r:
         return r.read().decode()
 
 
@@ -574,7 +564,7 @@ def _record_submission_failure(args, reason, spec=None):
     if not args.panda_tasks_id or not args.swf_monitor_url:
         return
     try:
-        _api_post_json(
+        post_json(
             args.swf_monitor_url,
             "/pcs/api/prod-tasks/record-submission-failure/",
             {"name": args.task_name},
@@ -598,7 +588,8 @@ def main():
                     default=os.environ.get("SWFMON_TOKEN") or os.environ.get("SWF_MONITOR_TOKEN", ""),
                     help="DRF token for the record-submission POST")
     ap.add_argument("--owner", default=os.environ.get("SWF_TASK_OWNER", ""),
-                    help="ProdTask.created_by; sent as X-Remote-User for the owner-gated record write")
+                    help="ProdTask.created_by; names the caller of the record write "
+                         "on the host when there is no token")
     ap.add_argument("--auth-vo", default=DEFAULT_AUTH_VO,
                     help="PANDA_AUTH_VO for the submission (default EIC.production)")
     ap.add_argument("--pclient-setup", default=DEFAULT_PCLIENT_SETUP,
@@ -1290,9 +1281,9 @@ def main():
                 # PandaTasks row (pcs/manifests.py): what a later residual
                 # of this attempt is computed over.
                 body["manifest_rows"] = spec["csvRows"]
-            _api_post_json(args.swf_monitor_url, "/pcs/api/prod-tasks/record-submission/",
-                           {"name": args.task_name}, body,
-                           args.token, owner=args.owner)
+            post_json(args.swf_monitor_url, "/pcs/api/prod-tasks/record-submission/",
+                      {"name": args.task_name}, body,
+                      args.token, owner=args.owner)
             _log(f"recorded jediTaskID={jedi_task_id} on ProdTask {args.task_name}")
             _sync_expected_inventory(args.task_name, os.path.join(workdir, "spec.json"))
             print(jedi_task_id)

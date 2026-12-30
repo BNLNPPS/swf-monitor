@@ -323,6 +323,25 @@ fallback is removed; a localhost request without the header falls through to
 session or token authentication. swf-remote names its service identity
 explicitly on the calls that need one, all of them reads.
 
+### Deactivated accounts
+
+An account whose Django `is_active` is off signs nobody in, on the tunnel as
+with a session or a token. It reads what a visitor may. Its writes are refused
+by `TunnelAuthMiddleware`, whatever `authority_enforce` says and whatever
+`Authorization` header comes with them: left without a person, they would pass
+the gate as machinery and reach the endpoints that are open by design. The MCP
+guard and TeamComms refuse it altogether.
+
+This holds for swf-remote's service accounts too, so they must stay active.
+With `swf-remote-authority` deactivated, a sign-in no longer updates `eic`.
+
+The operations agent's doers that write a task's record (`submit-evgen-task.py`,
+`submit-prod-task.py`, `content-accept.py`) do it with their API token, through
+`scripts/monitor_api.py`, and name the task's owner only when they have none. A
+submitted task is therefore recorded whatever the standing of its owner, as
+long as `SWFMON_TOKEN` is set in the agent's environment and belongs to an
+active person.
+
 ### What cannot carry the gate
 
 `log_epicprod_action` runs at or after execution and its contract is that it
