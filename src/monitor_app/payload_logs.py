@@ -65,8 +65,11 @@ def member_text(jeditaskid, pandaid, name):
         return ''
 
 
-def request_fetch(scope, lfn, jeditaskid, pandaid, requested_by='', force=False):
+def request_fetch(scope, lfn, jeditaskid, pandaid, requested_by='', force=False,
+                  log_bytes=None):
     """Ask the prod-ops agent to fetch the log. True when the message went.
+    ``log_bytes`` is the log's size on the PanDA record: 0 for a job that wrote
+    none, whose missing log is then no failure.
 
     The agent runs under the 'prodops' namespace and filters on it, so every
     caller must address it explicitly."""
@@ -77,6 +80,8 @@ def request_fetch(scope, lfn, jeditaskid, pandaid, requested_by='', force=False)
            'requested_by': requested_by}
     if force:
         msg['force'] = True
+    if log_bytes is not None:
+        msg['log_bytes'] = int(log_bytes)
     try:
         return bool(ActiveMQConnectionManager().send_message(
             '/queue/epicprod.ops', json.dumps(msg)))
@@ -110,7 +115,8 @@ def ensure_cached(log_file, jeditaskid, pandaid, wait=ASK_WAIT_S):
         if failed.get('attempts', 0) >= cap or (age is not None and age < ERROR_STANDS_S):
             return False, failed.get('last_error') or 'the log fetch failed'
     asked = time.time()
-    if not request_fetch(scope, lfn, jeditaskid, pandaid):
+    if not request_fetch(scope, lfn, jeditaskid, pandaid,
+                         log_bytes=log_file.get('fsize')):
         return False, 'the ops agent could not be asked for the log'
     while time.time() - asked < wait:
         time.sleep(0.5)

@@ -355,7 +355,7 @@ ACTION_DEFAULTS = {
         'sublevel': 'low', 'live': False,
         'description': "Fetch one PanDA job's payload log tarball from Rucio "
                        "over xrootd and extract it into the shared cache for "
-                       "the job page.",
+                       "the job page. Outcome no_log: the job wrote no log.",
     },
     'inventory_sync': {
         'sublevel': 'low', 'live': False,
@@ -1258,6 +1258,21 @@ def live_policy_rows():
             'effective': bool(effective),
         })
     return rows
+
+
+def cleared_ids(since=None):
+    """The record ids that ``live_cleared`` records name: answered, so off
+    the room's epicprod-live screen, its counts and the Logs page's live view
+    (COMP_SNAPSHOT.md, Live). ``since``, the start of the window being read,
+    bounds the clears read: a clear is later than the record it names."""
+    from .models import AppLog
+
+    clears = AppLog.objects.filter(app_name=EPICPROD_APP_NAME,
+                                   extra_data__action='live_cleared')
+    if since is not None:
+        clears = clears.filter(timestamp__gte=since)
+    return {int(i) for ids in clears.values_list('extra_data__cleared_ids', flat=True)
+            for i in ids or ()}
 
 
 def live_stream_q(min_sublevel=None):

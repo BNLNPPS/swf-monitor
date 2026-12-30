@@ -1609,7 +1609,7 @@ def panda_payload_log(request, pandaid):
 
     # Miss (or forced / under-cap retry): ask the prod-ops agent to fetch it.
     triggered = payload_logs.request_fetch(
-        scope, lfn, jeditaskid, pandaid, force=force,
+        scope, lfn, jeditaskid, pandaid, force=force, log_bytes=log_file.get('fsize'),
         requested_by=request.user.username if request.user.is_authenticated else '')
 
     if not triggered:

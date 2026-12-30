@@ -40,6 +40,9 @@ KEEP = {"payload.stdout", "payload.stderr", "pilotlog.txt", "pandatracerlog.txt"
 # this — NOT on any single member (a log may legitimately lack payload.stdout).
 DONE_MARKER = ".done"
 
+# Exit code when Rucio holds no log for the job: no replica, or an empty entry.
+# Any other failure exits 1.
+NOTHING_THERE = 3
 
 GHOST = False  # the replica record is PanDA's empty log entry
 
@@ -99,7 +102,7 @@ def resolve_pfn(scope, name):
         states = rec.get("states") or {}
         state = ",".join(f"{k}={v}" for k, v in states.items())
     if not pfn:
-        fail(f"no replica PFN for {scope}:{name}")
+        fail(f"no replica PFN for {scope}:{name}", NOTHING_THERE)
     log(f"replica: {pfn}  [{state}]")
     return pfn
 
@@ -137,7 +140,7 @@ def xrdcp(pfn, dest):
     if p.returncode != 0 and GHOST:
         fail("no log was written for this job: the catalog holds an empty entry "
              "(0 B, no checksum) with no file behind it. A log held in the stage-out "
-             "bucket is moved there by the hourly log rescue.")
+             "bucket is moved there by the hourly log rescue.", NOTHING_THERE)
     if p.returncode != 0:
         fail(f"xrdcp failed (rc={p.returncode}): {p.stderr.strip()}")
 

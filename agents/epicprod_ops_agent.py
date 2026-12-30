@@ -168,6 +168,7 @@ ERROR_MARKER = ".error"
 
 # The standalone doers, shipped alongside this agent.
 FETCH_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "cache-payload-log.py"
+FETCH_NOTHING_THERE = 3   # its exit code when Rucio holds no log for the job
 SUBMIT_SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "submit-prod-task.py"
 
 # Backstop on the prun submission subprocess (sandbox upload + JEDI insert).
@@ -582,7 +583,17 @@ class EpicProdOpsAgent(BaseAgent):
             return
         for line in (p.stderr or "").splitlines():
             self.logger.info(f"  cache-payload-log: {line}")
-        if p.returncode != 0:
+        if p.returncode == FETCH_NOTHING_THERE and m.get("log_bytes") == 0:
+            # PanDA's record says the job wrote no log, and Rucio agrees: the
+            # answer to the request, not a failure of the fetch.
+            reason = "no log was written for this job: PanDA records its log with size 0"
+            self._mark_error(jobdir, reason)
+            self._log_action('payload_log_fetch', t0, outcome='no_log',
+                             reason=reason,
+                             subject_type='panda_job', subject_key=str(m['pandaid']),
+                             username=str(m.get('requested_by') or ''),
+                             jeditaskid=str(m['jeditaskid']))
+        elif p.returncode != 0:
             reason = self._derive_reason(p)
             self.logger.error(
                 f"PRODOPS fetch_payload_log FAILED rc={p.returncode} pandaid={m['pandaid']}")

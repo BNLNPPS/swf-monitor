@@ -820,17 +820,15 @@ def log_summary_datatable_ajax(request):
     return dt.create_response(data, records_total, records_filtered)
 
 
-def _log_window(request, queryset):
-    """The logs page's ``hours`` filter: records of the last N hours, the
-    window the dashboard's epicprod-live counts link with."""
+def _log_window_start(request):
+    """The start of the logs page's ``hours`` filter, the last N hours, the
+    window the dashboard's epicprod-live counts link with; None without one."""
     from datetime import timedelta
     try:
         hours = float(request.GET.get('hours') or 0)
     except ValueError:
-        return queryset
-    if hours > 0:
-        queryset = queryset.filter(timestamp__gte=timezone.now() - timedelta(hours=hours))
-    return queryset
+        return None
+    return timezone.now() - timedelta(hours=hours) if hours > 0 else None
 
 
 def log_list(request):
@@ -981,15 +979,19 @@ def log_detail(request, log_id):
 def _log_records(request, skip=()):
     """The Logs page's records under its filters, for its table and, each
     without its own filter (``skip``), for its filters' counts."""
-    from .epicprod_logging import SUBLEVEL_ORDER, SUBLEVEL_VALUES, live_stream_q
+    from .epicprod_logging import (SUBLEVEL_ORDER, SUBLEVEL_VALUES, cleared_ids,
+                                   live_stream_q)
     queryset = AppLog.objects.all()
+    since = _log_window_start(request)
     if request.GET.get('live') == '1':
         # epicprod actions above the live threshold (live_default
         # recommendation, overridden by the SysConfig policy). The counts
         # take it too (Torre Wenaus, 2026-10-28: "list is right, filters is
-        # a mess").
-        queryset = queryset.filter(live_stream_q())
-    queryset = _log_window(request, queryset)
+        # a mess"). A cleared record is off it, as it is off the dashboard's
+        # counts, which link here.
+        queryset = queryset.filter(live_stream_q()).exclude(id__in=cleared_ids(since))
+    if since is not None:
+        queryset = queryset.filter(timestamp__gte=since)
     given = {f: request.GET.get(f) for f in (
         'app_name', 'levelname', 'module', 'instance_name', 'username', 'sublevel')
         if request.GET.get(f) and f not in skip}

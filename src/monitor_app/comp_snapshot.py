@@ -1929,16 +1929,12 @@ def _live_records():
     failure whose action has since run ok, and a record a later one on its
     subject supersedes or repeats (COMP_SNAPSHOT.md, Live)."""
     from django.db.models import Q
-    from monitor_app.epicprod_logging import EPICPROD_APP_NAME, live_stream_q
+    from monitor_app.epicprod_logging import cleared_ids, live_stream_q
     from monitor_app.live_notices import (FAILURE_OUTCOMES, board_text, failure_key,
                                          site_node_guard_fields)
     from monitor_app.models import AppLog
-    cleared = set()
-    for ids in (AppLog.objects
-                .filter(app_name=EPICPROD_APP_NAME,
-                        extra_data__action='live_cleared')
-                .values_list('extra_data__cleared_ids', flat=True)):
-        cleared.update(int(i) for i in ids or ())
+    cutoff = timezone.now() - timedelta(hours=LIVE_WINDOW_H)
+    cleared = cleared_ids(cutoff)
     moves_since = timezone.now() - timedelta(
         hours=_live_hours('comp.live.move_hours', LIVE_MOVE_HOURS))
     whats_new_since = timezone.now() - timedelta(
@@ -1955,7 +1951,6 @@ def _live_records():
             .order_by('-timestamp')
             .values('id', 'timestamp', 'levelname', 'message', 'instance_name',
                     'extra_data'))
-    cutoff = timezone.now() - timedelta(hours=LIVE_WINDOW_H)
     ranks = None
     last_ok = {}
     shown = set()
@@ -1998,19 +1993,20 @@ def _live_records():
                       'link': f"{PUBLIC}/logs/{r['id']}/"})
     return {'link': f'{PUBLIC}/logs/epicprod-live/',
             'numbering': 'site', 'items': items, 'hours': LIVE_WINDOW_H,
-            'counts': _live_counts(cutoff)}
+            'counts': _live_counts(cutoff, cleared)}
 
 
-def _live_counts(cutoff):
+def _live_counts(cutoff, cleared):
     """The live stream's records since ``cutoff`` at INFO, WARNING and
-    ERROR, zero included, each with the logs page's list of exactly those
-    records (COMP_SNAPSHOT.md, Live)."""
+    ERROR, zero included and the ``cleared`` ids left out, each with the
+    logs page's list of exactly those records (COMP_SNAPSHOT.md, Live)."""
     from django.db.models import Count
     from monitor_app.epicprod_logging import live_stream_q
     from monitor_app.models import AppLog
     levels = ('INFO', 'WARNING', 'ERROR')
     found = dict(AppLog.objects.filter(live_stream_q(), timestamp__gte=cutoff,
                                        levelname__in=levels)
+                 .exclude(id__in=cleared)
                  .values_list('levelname').annotate(n=Count('id')))
     return [{'level': level, 'count': found.get(level, 0),
              'link': (f'{PUBLIC}/logs/?app_name=epicprod&live=1&levelname={level}'

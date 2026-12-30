@@ -30,7 +30,7 @@ Structured fields live in `extra_data`. Reserved keys:
 | `action` | action identifier, e.g. `task_submit`, `rucio_sweep` |
 | `subject_type` / `subject_key` | acted-on object (assessment subject types where applicable) |
 | `username` | human or service account driving the action |
-| `outcome` | `ok`, `error`, `timeout`, `skipped`, `unrecorded` |
+| `outcome` | `ok`, `error`, `timeout`, `skipped`, `unrecorded`, `no_log` (a payload log fetch for a job that wrote none) |
 | `reason` | short failure cause, required on every non-ok outcome (last stderr line, `rc=N`, or timeout note); also appended to the message text |
 | `duration_ms` | measured execution time — required in spirit for sweeps and timed operations |
 | `sublevel` | declared importance (below) |
@@ -165,7 +165,8 @@ Rules of the road:
 **Operators.** The Logs page (`/logs/`, Logs > Full log in the epicprod
 nav, pre-filtered `?app_name=epicprod`) is the first live channel: the *Live stream* toggle
 (`?live=1`, Logs > All live records) shows live events with 30-second
-auto-refresh; `hours=N` narrows the list and its filter counts to the last N
+auto-refresh, without the records an operator has cleared (COMP_SNAPSHOT.md,
+Live); `hours=N` narrows the list and its filter counts to the last N
 hours. The [live-policy page](../src/monitor_app/templates/monitor_app/live_policy.html)
 at `/logs/live-policy/` lists every known action with its declared sublevel,
 live default, current override, and effective state — overrides editable in
@@ -235,7 +236,7 @@ routine imports and sweeps, pilot cycles, segfault bookkeeping, the EVGEN
 intake's own steps), the steps behind an event another line reports (the
 idle move behind a Move, the guard's pause request behind a Pause), and
 OSG's routine fair-share hold. The page links to the
-live stream view, which keeps every record.
+live stream view, which lists every record not cleared.
 
 **Physics view.** Logs > physics-live (`/logs/physics-live/`) reads the
 same epicprod action records independently of the operations live policy.

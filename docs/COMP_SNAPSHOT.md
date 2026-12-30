@@ -620,9 +620,11 @@ A record leaves the floor when it is no longer news:
   answered: a `live_cleared` record in the action stream names the
   cleared record ids and the reason. The `epicprod_live_clear` MCP tool
   writes one; out of process, `scripts/live-clear.py <id> ... --reason
-  "..."` writes one through the log REST endpoint.
+  "..."` writes one through the log REST endpoint. A cleared record also
+  leaves `counts` and the logs page's live view.
 
-None of these changes the records on the logs page.
+None of these changes the records: the logs page without its live view
+lists them all.
 
 `summary` is the dashboard panel's standing line, the window in counts
 (Torre Wenaus, 2026-12-22): `tasks` the production tasks created,
@@ -632,7 +634,8 @@ below carries them, nor plan approvals, which physics-live shows.
 It is null when a reading failed.
 
 `counts` are the live stream's records of the window (`hours`, 12) at
-INFO, WARNING and ERROR, in that order, zero included, each with its
+INFO, WARNING and ERROR, in that order, zero included and cleared records
+left out, each with its
 `link`, the logs page's live view narrowed to that level and window
 (`levelname=<level>&hours=12`), which lists exactly the records counted
 (Torre Wenaus, 2026-10-28).
