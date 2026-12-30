@@ -108,6 +108,8 @@ urlpatterns = [
          name='panda-api-queue-supply'),
     path('panda/pilot-supply/', panda_api.pilot_supply,
          name='panda-api-pilot-supply'),
+    path('panda/image-mismatch/', panda_api.image_mismatch,
+         name='panda-api-image-mismatch'),
     path('panda/seconds-per-event/', panda_api.seconds_per_event, name='panda-api-seconds-per-event'),
     path('users/', users_list, name='users-list'),
     # Who may act on the system, written by swf-remote at sign-in

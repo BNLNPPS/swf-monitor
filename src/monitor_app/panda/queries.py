@@ -347,6 +347,41 @@ def queue_supply(waiting_hours=24):
             'queues': sorted(queues.values(), key=lambda q: q['queue'])}
 
 
+def image_mismatch(queues):
+    """Of ``queues``, the activated jobs whose container image the queue's
+    pilots do not serve, by task: no pilot is given them, and Harvester starts
+    pilots for them all the same. ``problem`` is the reason dispatch admission
+    gives (swf_epicprod.queues.image_problem). Times are UTC. Read by the
+    image_mismatch alarm."""
+    from swf_epicprod.queues import dispatch_capabilities, image_problem
+    sql = f"""
+        SELECT "computingsite" AS queue, "jeditaskid", "produsername", "container_name" AS image,
+               count(*) AS jobs, min("pandaid") AS pandaid, min("statechangetime") AS since
+        FROM "{PANDA_SCHEMA}"."jobsactive4"
+        WHERE "jobstatus" = 'activated' AND "computingsite" = ANY(%s)
+        GROUP BY 1, 2, 3, 4 ORDER BY 1, 2
+    """
+    try:
+        with connections['panda'].cursor() as cursor:
+            cursor.execute(sql, [list(queues)])
+            columns = [col[0] for col in cursor.description]
+            waiting = [row_to_dict(row, columns) for row in cursor.fetchall()]
+        served = dispatch_capabilities() if waiting else {}
+    except Exception as e:
+        logger.error("image_mismatch failed: %s", e)
+        return {'error': str(e)}
+    tasks = []
+    for task in waiting:
+        capability = served.get(task['queue']) or {}
+        if capability.get('mode') not in ('any', 'bound'):
+            return {'error': f"{task['queue']}: the image its pilots serve is not known: "
+                             f"{capability.get('error') or 'no report'}"}
+        problem = image_problem(task['image'], capability)
+        if problem:
+            tasks.append(dict(task, problem=problem, served=capability.get('images') or []))
+    return {'queues': list(queues), 'tasks': tasks}
+
+
 def _get_task_record(jeditaskid):
     sql = f"""
         SELECT *

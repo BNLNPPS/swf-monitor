@@ -161,6 +161,22 @@ Replayed over the submit host's counts of waiting pilots from 2026-12-20 to
 2026-12-27, the rule raises once, on 2026-12-26 from 13:20 to 14:24 ET, when Harvester had stopped
 submitting.
 
+## Jobs no node can take
+
+The `image_mismatch` detector raises one event per task with jobs waiting at a
+queue whose pilots do not serve the container image the jobs name, or whose
+jobs name none. A pilot bound to an image is given only jobs that name it,
+while Harvester counts every waiting job and keeps starting nodes, each of
+which ends without work. The event names the task, its owner, the image asked
+for and the image served; it clears when none of the task's jobs waits there.
+
+The judgment is the rule that admits submissions to the queue
+(`swf_epicprod.queues.image_problem`), read from `/api/panda/image-mismatch/`.
+When the image served is not known, the endpoint returns an error and events
+stay as they are. The watched queue is the `queues` parameter of the alarm
+entry, `alarm_image_mismatch`: NERSC_Perlmutter_epic_es. A job counts after
+`waiting_minutes` (5).
+
 ## Output datasets of ended tasks
 
 The `dataset_content` detector raises one event per ended production task whose

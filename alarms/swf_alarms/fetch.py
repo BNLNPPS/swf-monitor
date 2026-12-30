@@ -70,3 +70,6 @@ class Client:
 
     def pilot_supply(self) -> dict:
         return self._get("/api/panda/pilot-supply/")
+
+    def image_mismatch(self, queues) -> dict:
+        return self._get("/api/panda/image-mismatch/", {"queues": ",".join(queues)})

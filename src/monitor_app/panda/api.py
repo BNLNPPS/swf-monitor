@@ -453,6 +453,19 @@ def pilot_supply(request):
 @api_view(['GET'])
 @authentication_classes(_AUTH)
 @permission_classes([AllowAny])
+def image_mismatch(request):
+    """GET /api/panda/image-mismatch/?queues=A,B — the tasks with jobs waiting
+    at these queues whose container image the pilots there do not serve."""
+    queues = [q.strip() for q in request.query_params.get('queues', '').split(',') if q.strip()]
+    result = queries.image_mismatch(queues)
+    if 'error' in result:
+        return Response(result, status=http_status.HTTP_500_INTERNAL_SERVER_ERROR)
+    return Response(result)
+
+
+@api_view(['GET'])
+@authentication_classes(_AUTH)
+@permission_classes([AllowAny])
 def activity(request):
     """GET /api/panda/activity/ — aggregate counts by task and job status.
 
