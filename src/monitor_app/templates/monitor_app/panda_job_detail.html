@@ -189,7 +189,7 @@
                 {% for u in rep.units %}
                     <tr>
                         <td style="word-break:break-all;">{{ u.unit_id }}</td>
-                        <td>{{ u.first_event }}-{{ u.last_event }} ({{ u.events }})</td>
+                        <td>{{ u.ranges|join:', ' }} ({{ u.events }})</td>
                         <td class="{% if u.status == 'done' %}text-success{% elif u.status == 'failed' %}text-danger{% else %}text-warning{% endif %}">{{ u.status }}{% if u.rc %} (exit {{ u.rc }}){% endif %}</td>
                         <td>{% if u.wall_s is not None %}{{ u.wall_s }} s{% endif %}</td>
                         <td>{% if u.reconstructed is not None %}{{ u.reconstructed }}{% endif %}</td>

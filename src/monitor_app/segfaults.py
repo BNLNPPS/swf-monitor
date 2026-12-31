@@ -1176,7 +1176,8 @@ def es_unit_key(jeditaskid, stage=''):
 def es_request(unit):
     """The request a unit sent its simulation: input LFN and path, the
     zero-based first event, the event count and the request seed. The
-    four fields that identify it are None where the record lacks them."""
+    four fields that identify it are None where the record lacks them. A
+    unit of any ranges (es_closeout.unit_ranges) has them in ``ranges``."""
     sim = unit.get('simulation') or {}
     rng = unit.get('range') or {}
     lfn = ''
@@ -1193,11 +1194,13 @@ def es_request(unit):
             'input_file': sim.get('input_file') or '',
             'first_event': int(first) if first is not None else None,
             'events': int(events) if events else None,
-            'seed': int(seed) if seed not in (None, '') else None}
+            'seed': int(seed) if seed not in (None, '') else None,
+            **({'ranges': [r[:2] for r in unit['ranges']]} if len(unit.get('ranges') or []) > 1 else {})}
 
 
 def _request_id(req):
-    return (req['lfn'], req['first_event'], req['events'], req['seed'])
+    return (req['lfn'], req['first_event'], req['events'], req['seed'],
+            *(tuple(r) for r in req.get('ranges') or []))
 
 
 def es_crash(unit):

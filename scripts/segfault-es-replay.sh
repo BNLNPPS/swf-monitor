@@ -63,24 +63,28 @@ pkill -f -- "--socket ${SOCK}" 2>/dev/null || true
 signal=$(grep -oE 'Handle signal: (6|7|8|11)\b' state/resident.log 2>/dev/null | head -1 | grep -oE '[0-9]+$')
 gdb_rc=""
 if [ -n "${signal}" ] && [ -s out/unit-template.json.npsim.json ]; then
-  # The request's npsim arguments as a cold run: the source's events cut to
-  # a file of their own (skip 0), the request seed, no per-event seed.
+  # The request's npsim arguments as a cold run. A resident with npsim's own
+  # event seeder (seed_mode npsim-event-seed) is that npsim command itself.
+  # Before it (payloads 0.25.10 to 0.25.56) a request had one random stream:
+  # the source's events cut to a file of their own (skip 0), the request seed,
+  # no per-event seed.
   if python3 - out/unit-template.json.npsim.json gdb > gdb/args.log 2>&1 <<'EOF'
 import json, os, sys
 argv, d = json.load(open(sys.argv[1])), sys.argv[2]
+official = json.load(open('state/resident.json')).get('seed_mode') == 'npsim-event-seed'
 out, source, i = [], '', 0
 while i < len(argv):
     flag = argv[i]
-    if flag == '--random.enableEventSeed':
+    if flag == '--random.enableEventSeed' and not official:
         i += 1
         continue
     if flag in ('--skipNEvents', '--inputFiles', '--outputFile'):
         value = argv[i + 1]
         if flag == '--inputFiles':
             source = value
-            value = os.path.abspath(os.path.join(d, 'range.hepmc3'))
+            value = value if official else os.path.abspath(os.path.join(d, 'range.hepmc3'))
         elif flag == '--skipNEvents':
-            value = '0'
+            value = value if official else '0'
         else:
             value = os.path.abspath(os.path.join(d, 'out.edm4hep.root'))
         out += [flag, value]

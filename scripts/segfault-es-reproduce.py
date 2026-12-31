@@ -114,6 +114,11 @@ def plan(sig, unit_index):
     unit = units[unit_index - 1]
     if None in (unit.get('first_event'), unit.get('events'), unit.get('seed')) or not unit.get('lfn'):
         raise ValueError(f'crash request {unit_index} lacks its input, first event, count or seed')
+    if len(unit.get('ranges') or []) > 1:
+        # Its ranges ran once more, each alone (es_harness.fatal_ranges_on):
+        # one that crashed again is a request of its own.
+        raise ValueError(f"crash request {unit_index} holds {len(unit['ranges'])} separate ranges; "
+                         'reproduce the request of the range that crashed again')
     tid = int((sig.tasks or [{}])[0].get('jeditaskid') or 0)
     attempt = PandaTasks.objects.filter(jedi_task_id=tid).select_related(
         'prod_task', 'prod_task__prod_config').first()

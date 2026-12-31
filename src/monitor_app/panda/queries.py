@@ -4424,6 +4424,7 @@ def es_harness_report(conn, pandaid, job=None):
         if es is None:
             return None
         metadata = {'payload_version': es.get('payload_version', '')}
+    from swf_epicprod.es_closeout import unit_ranges
     units = []
     for status, key in (('done', 'ranges_done'), ('failed', 'ranges_failed'),
                         ('interrupted', 'ranges_interrupted'), ('unshipped', 'ranges_unshipped'),
@@ -4435,6 +4436,7 @@ def es_harness_report(conn, pandaid, job=None):
             units.append({
                 'unit_id': u.get('unit_id'),
                 'status': status,
+                'ranges': [f'{first}-{last}' for first, last, _ in unit_ranges(u)],
                 'first_event': rng.get('startEvent'),
                 'last_event': rng.get('lastEvent'),
                 'events': u.get('events'),
