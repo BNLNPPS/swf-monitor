@@ -5,7 +5,7 @@ Finished-job metadata takes precedence. When metadata is absent, the reader uses
 the harness snapshot filed beside the production job. Task plots include active
 jobs and archived jobs, with at most eight timelines shown.
 
-The existing five-minute close-out doer refreshes running jobs' snapshots before
+The existing five-minute close-out doer refreshes running jobs' snapshots after
 its normal pass. Its `--records-only` option refreshes observations without
 changing PanDA job state. The hourly report sweep retains ended jobs' records.
 

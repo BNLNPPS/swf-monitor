@@ -271,16 +271,17 @@ def es_record_candidates(since, running_only=False):
         return []
 
 
-def file_es_records(client, bucket, prefix, since, dry_run=False, running_only=False):
+def file_es_records(client, bucket, prefix, since, dry_run=False, candidates=None):
     """File each ended Event Service job's shipped record (``es.json``, the
     harness's record as it stood at its last write, swf-epicprod
     payload/es/es_record.py) under ``EpicProdJob.data['es_record']``. It is
     the only account of a preempted job, whose node took the final report
     with it; the job page draws the job from it when the metadata has none.
     Read before the failed-job pass deletes a job's objects; returns the
-    job ids filed."""
+    job ids filed. ``candidates`` ([(pandaid, jeditaskid)]) replaces the jobs
+    ended since ``since``."""
     filed = []
-    for pandaid, jeditaskid in es_record_candidates(since, running_only=running_only):
+    for pandaid, jeditaskid in es_record_candidates(since) if candidates is None else candidates:
         key = f'{prefix}{pandaid}/es.json'
         try:
             # The job's record with its shipped closes' units joined in
@@ -315,12 +316,14 @@ def file_es_records(client, bucket, prefix, since, dry_run=False, running_only=F
     return filed
 
 
-def refresh_running_es_records():
-    """File running jobs' snapshots without changing their PanDA state."""
+def refresh_running_es_records(jobs):
+    """File the snapshots of ``jobs`` ([(pandaid, jeditaskid)], the running
+    jobs as es_record_candidates lists them) without changing their PanDA
+    state."""
     store = sweeper_client()
     if store is None:
         raise RuntimeError('The Event Service report reader credential is unavailable')
-    return file_es_records(*store, since=None, running_only=True)
+    return file_es_records(*store, since=None, candidates=jobs)
 
 
 def delete_keys(client, bucket, keys):
