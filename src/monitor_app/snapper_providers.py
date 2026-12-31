@@ -1304,6 +1304,9 @@ def _testbed_curve_label(curve_id):
 EPICPROD_GROUPS = (
     {'name': 'Running cores by queue', 'title': 'Running cores · by queue',
      'prefixes': ['qc_'], 'ids': [], 'stacked': True, 'panel_px': 150,
+     # The total the queue bands are ranked and folded against
+     # (_epicprod_series_transform), an input and never a band.
+     'extra_cache_prefixes': ['running_cores'],
      'units': 'cores'},
     {'name': 'Job outcomes', 'prefixes': ['outcome_'], 'ids': [],
      'stacked': True, 'panel_px': 150,
@@ -5795,8 +5798,10 @@ def _series_cache(key, builder, refresh=False):
     Focus products (day-granular records such as the campaign quilt,
     rebuilt by the nightly prewarm when their record changes) carry an
     hours-scale TTL as a backstop; the scope report's live curves keep
-    the short one. ``refresh=True`` is the prewarm path: rebuild
-    synchronously."""
+    the short one. The scope report's first fill of a window builds
+    behind the page, which shows its shell and fetches the product when
+    it lands: a month reads thousands of snaps. ``refresh=True`` is the
+    prewarm path: rebuild synchronously."""
     from .cached_product import get_product
 
     # The Errors focus (param 'task') plots a component that advances
@@ -5814,7 +5819,8 @@ def _series_cache(key, builder, refresh=False):
         ttl_seconds = 6 * 3600 if ':focus:' in key else 90
     product = get_product(key, builder, ttl_seconds=ttl_seconds,
                           refresh=refresh,
-                          async_first_fill=':focus:site:' in key)
+                          async_first_fill=(':focus:' not in key
+                                            or ':focus:site:' in key))
     value = product.get('value')
     if isinstance(value, dict) and value.get('queue_members'):
         _QUEUE_STACK_CACHE['members'] = tuple(value['queue_members'])
@@ -6125,6 +6131,9 @@ def register_snapper_providers():
         # The report page's cut carries the scope's own cards; errors
         # and platform have their focus views and their cards live there.
         scope_components=('panda', 'health', 'delivery'),
+        # Every curve of the scope families above is read from the PanDA
+        # component, a fifteenth of the scope's state.
+        scope_state_components=('panda',),
         focus_view=(_delivery_focus_view, _site_focus_view,
                     _errors_focus_view, _platform_focus_view,
                     _storage_focus_view, _catalog_focus_view),
