@@ -332,10 +332,25 @@ The deployment script automatically:
 12. **Syncs Apache vhost conf** — compares release's `apache-swf-monitor.conf` with live `/etc/httpd/conf.d/swf-monitor.conf`; if different, timestamped backup + install + `httpd -t` validates, rollback on failure
 13. **Reloads** Apache (`systemctl reload httpd`) so mod_wsgi processes pick up the new code and any validated configuration change
 14. **Restarts** the ASGI worker (`systemctl restart swf-monitor-mcp-asgi.service`) so uvicorn picks up new code
-15. **Restarts** the epicprod operations agent when it is idle; a working agent (or one whose state cannot be read) is signalled alone to step down, finishes its work in flight, and is restarted by systemd on the new release, the previous release staying on disk meanwhile
+15. **Restarts** the epicprod operations agent and the canary agent through systemd and checks that each reaches READY. The restart gives the operations agent's doers (its child processes) one minute to finish and then ends them; an ended doer runs again at its next schedule. With `--wait` this step moves to the end of the deploy (see below)
 16. **Health-checks** the deployment by hitting `/swf-monitor/api/`
 17. **Conditionally restarts** bots and the live publisher when their code changed relative to the previous release
 18. **Cleans up** old releases (keeps the last 5)
+
+#### Waiting for the agent's work: `--wait`
+
+`deploy-swf-monitor.sh --wait branch <reference>` is the form for every deploy
+that is not urgent. The web app, the ASGI worker, the bots and the publisher
+move to the new release at once. The agents are restarted last, when the
+operations agent has no doer running, or after 25 minutes. Over two days of its
+records the agent was next idle within 2 seconds at the median and within 311
+seconds nine times in ten; the longest doer outside the nightly chain, the
+storage sweep, takes up to 21 minutes. A nightly `catalog_sync` chain that
+starts during the wait is waited out, past the 25 minutes.
+
+Until its restart the agent runs the previous release's code against the new
+release's virtual environment and database schema. A change the previous code
+cannot run with is deployed without `--wait`, as is an urgent one.
 
 
 ### Deployment Output

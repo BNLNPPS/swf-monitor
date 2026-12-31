@@ -6,13 +6,17 @@ if [ -z "${BASH_VERSION:-}" ]; then
 fi
 #
 # SWF Monitor Deployment Script
-# Usage: deploy-swf-monitor.sh [tag|branch] <reference>
+# Usage: deploy-swf-monitor.sh [--wait] {tag|branch} <reference>
+#
+# --wait: the web part goes live at once; the prod-ops agent is restarted when
+# it has no doer running, or after 25 minutes. For every deploy that is not
+# urgent. Without it the restart ends the doers still running after a minute.
 #
 # This script is used to deploy the specified branch to the production apache
 # system service on pandaserver02.sdcc.bnl.gov
 #
 # Examples:
-#   deploy-swf-monitor.sh branch infra/baseline-v18
+#   deploy-swf-monitor.sh --wait branch infra/baseline-v18
 #   deploy-swf-monitor.sh branch main
 #   deploy-swf-monitor.sh tag tagName        (tags not in use as of 9/2025)
 #
@@ -38,12 +42,18 @@ if [[ $EUID -ne 0 ]]; then
    exit 1
 fi
 
+WAIT_FOR_AGENT=false
+if [ "${1:-}" = "--wait" ]; then
+    WAIT_FOR_AGENT=true
+    shift
+fi
+
 if [ $# -ne 2 ]; then
-    echo "Usage: $0 {tag|branch} <reference>"
+    echo "Usage: $0 [--wait] {tag|branch} <reference>"
     echo ""
     echo "Examples:"
     echo "  $0 tag infra/baseline-v17"
-    echo "  $0 branch infra/baseline-v18"
+    echo "  $0 --wait branch infra/baseline-v18"
     exit 1
 fi
 
@@ -74,16 +84,19 @@ esac
 # marker left by a dead agent is ignored. SWF_DEPLOY_DURING_CHAIN=1 overrides:
 # the chain is lost and reruns at its next schedule.
 CHAIN_MARKER="$DEPLOY_ROOT/shared/run/catalog-sync.running"
-if [ -f "$CHAIN_MARKER" ] && [ "${SWF_DEPLOY_DURING_CHAIN:-0}" != "1" ]; then
-    MARK_PID=$(sed -n 's/^pid=//p' "$CHAIN_MARKER" | head -1)
-    AGENT_PID=$(systemctl show -p MainPID --value epicprod-ops-agent.service 2>/dev/null || echo 0)
-    if [ -n "$MARK_PID" ] && [ "$MARK_PID" = "$AGENT_PID" ] && kill -0 "$MARK_PID" 2>/dev/null; then
-        echo "REFUSED: the nightly catalog_sync chain is running in the prod-ops agent"
-        echo "  (started $(sed -n 's/^started=//p' "$CHAIN_MARKER"), step $(sed -n 's/^step=//p' "$CHAIN_MARKER"))."
-        echo "  A deploy restarts the agent and loses the chain. Deploy after it ends, or"
-        echo "  set SWF_DEPLOY_DURING_CHAIN=1 to deploy anyway (the chain reruns at its next schedule)."
-        exit 3
-    fi
+chain_running() {
+    [ -f "$CHAIN_MARKER" ] && [ "${SWF_DEPLOY_DURING_CHAIN:-0}" != "1" ] || return 1
+    local mark_pid agent_pid
+    mark_pid=$(sed -n 's/^pid=//p' "$CHAIN_MARKER" | head -1)
+    agent_pid=$(systemctl show -p MainPID --value epicprod-ops-agent.service 2>/dev/null || echo 0)
+    [ -n "$mark_pid" ] && [ "$mark_pid" = "$agent_pid" ] && kill -0 "$mark_pid" 2>/dev/null
+}
+if chain_running; then
+    echo "REFUSED: the nightly catalog_sync chain is running in the prod-ops agent"
+    echo "  (started $(sed -n 's/^started=//p' "$CHAIN_MARKER"), step $(sed -n 's/^step=//p' "$CHAIN_MARKER"))."
+    echo "  A deploy restarts the agent and loses the chain. Deploy after it ends, or"
+    echo "  set SWF_DEPLOY_DURING_CHAIN=1 to deploy anyway (the chain reruns at its next schedule)."
+    exit 3
 fi
 
 # Unique staging directory per deploy: the release 'current' serves is
@@ -350,6 +363,7 @@ fi
 # directly (systemctl kill) is never used: it leaves no stop job and therefore no
 # timeout, and on 2026-09-07 that left the agent wedged in a drain with no bound
 # at all. The previous release stays on disk meanwhile (the last five are kept).
+restart_agents() {
 AGENTS_RESTARTED_AT=$(date '+%Y-%m-%d %H:%M:%S')
 if systemctl is-enabled epicprod-ops-agent.service >/dev/null 2>&1; then
     OPS_PID=$(systemctl show -p MainPID --value epicprod-ops-agent.service 2>/dev/null || echo 0)
@@ -401,6 +415,44 @@ for unit in epicprod-ops-agent canary-agent; do
         AGENT_FAILURES="$AGENT_FAILURES $unit"
     fi
 done
+}
+
+# --wait: return when the prod-ops agent has no doer running, or after
+# AGENT_WAIT_S. Doers are the agent's child processes. Over two days of its
+# records (2026-12-31) the agent was next idle within 2 s at the median and
+# within 311 s nine times in ten; the longest doer outside the nightly chain,
+# the storage sweep, takes up to 21 minutes. A nightly chain that starts during
+# the wait is waited out, past the limit: it does not resume after a restart.
+AGENT_WAIT_S=1500
+agent_doers() {
+    local pid
+    pid=$(systemctl show -p MainPID --value epicprod-ops-agent.service 2>/dev/null || echo 0)
+    [ "${pid:-0}" != "0" ] || return 0
+    ps --ppid "$pid" -o stat=,args= 2>/dev/null | awk '$1 !~ /^Z/ {
+        name = $2; for (i = 2; i <= NF; i++) if ($i ~ /\.(py|sh)$/) { name = $i; break }
+        sub(/.*\//, "", name); print name }' | sort -u | tr '\n' ' '
+}
+wait_for_agent() {
+    systemctl is-enabled epicprod-ops-agent.service >/dev/null 2>&1 || return 0
+    local start=$SECONDS doers shown=""
+    while doers=$(agent_doers); [ -n "$doers" ]; do
+        if [ $((SECONDS - start)) -ge "$AGENT_WAIT_S" ] && ! chain_running; then
+            log "Prod-ops agent still working after $((AGENT_WAIT_S / 60)) minutes; restarting it: $doers"
+            return 0
+        fi
+        if [ "$doers" != "$shown" ]; then
+            log "Waiting for the prod-ops agent's work in flight: $doers"
+            shown="$doers"
+        fi
+        sleep 2
+    done
+    log "Prod-ops agent idle after $((SECONDS - start)) s"
+}
+
+AGENT_FAILURES=""
+if [ "$WAIT_FOR_AGENT" = false ]; then
+    restart_agents
+fi
 
 # Detect bot code changes before health check (bots restart after)
 PREV_RELEASE=$(ls -1t "$DEPLOY_ROOT/releases" | sed -n '2p')
@@ -477,6 +529,13 @@ if [ "$LIVE_PUBLISHER_CHANGED" = true ]; then
     systemctl restart swf-epicprod-live.service
 else
     log "Publisher code unchanged — skipping epicprod-live publisher restart"
+fi
+
+# With --wait the agents move to the new release last, when everything else
+# is live.
+if [ "$WAIT_FOR_AGENT" = true ]; then
+    wait_for_agent
+    restart_agents
 fi
 
 # Cleanup old releases (keep last 5)

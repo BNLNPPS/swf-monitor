@@ -198,8 +198,10 @@ page template:
 ## Deploy
 
 Maintainers deploy on the production host (pandaserver02):
-`sudo bash deploy-swf-monitor.sh branch <current infra/baseline-vNN>` — pulls from
-git, so commit + push first. Run it in the foreground.
+`sudo bash deploy-swf-monitor.sh --wait branch <current infra/baseline-vNN>` — pulls
+from git, so commit + push first. Run it in the foreground. `--wait` restarts the
+production agent only when its work in flight is done (25 minutes at most); leave
+it out only for an urgent deploy.
 
 The standard script creates an isolated release copy; “cloning” in its output
 does not mean it is changing the shared development checkout. Before running
