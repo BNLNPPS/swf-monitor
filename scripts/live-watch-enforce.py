@@ -44,6 +44,7 @@ from monitor_app.models import PersistentState  # noqa: E402
 from swf_epicprod.assessment.bundle import _get  # noqa: E402
 from swf_epicprod.assessment.trigger import (CORUN_API_TOKEN, CORUN_API_URL,  # noqa: E402
                                              _request)
+from swf_epicprod.corun_run import failure_of  # noqa: E402
 from swf_epicprod.livewatch import spec  # noqa: E402
 
 SECTION = os.environ.get('CORUN_LIVEWATCH_SECTION', spec.DEFAULT_SECTION)
@@ -100,8 +101,9 @@ def main():
     bundle = submitted.get('bundle') or {}
 
     if args.status != 'completed':
-        _mark(state, 'failed', job_id=args.job_id, reason=f'run ended {args.status}')
-        _log('error', username=requested_by, reason=f'corun run {args.job_id} ended {args.status}')
+        failed = failure_of(args.job_id, args.status)
+        _mark(state, 'failed', job_id=args.job_id, reason=failed['reason'])
+        _log('error', username=requested_by, job_id=args.job_id, **failed)
         print(json.dumps({'outcome': 'failed', 'status': args.status}))
         return 1
 
